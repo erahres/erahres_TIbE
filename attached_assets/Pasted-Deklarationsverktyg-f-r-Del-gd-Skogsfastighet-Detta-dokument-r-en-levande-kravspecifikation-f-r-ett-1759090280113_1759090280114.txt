@@ -1,0 +1,140 @@
+Deklarationsverktyg för Delägd Skogsfastighet
+Detta dokument är en levande kravspecifikation för ett webbaserat verktyg som ska byggas i Replit. Målet är att skapa en så komplett "prompt" som möjligt för att bygga en mjukvara som förenklar bokslut och deklaration för en skogsfastighet med flera delägare.
+
+1. Projektets Vision & Mål
+Vision: Ett knapptryck från bokföringsfil till färdiga deklarationsunderlag.
+
+Mål:
+
+Automatisera processen från en samlad bokföringsfil (SIE, CSV, XML) till individuella NE-bilagor.
+
+Minimera manuellt arbete och risken för fel vid fördelning av resultat.
+
+Skapa en korrekt SRU-fil för digital inlämning till Skatteverket.
+
+2. Målanvändare
+Den person som ansvarar för redovisningen av skogsfastigheten. Personen har grundläggande kunskaper i bokföring men är inte nödvändigtvis en programmerare. Verktyget måste vara intuitivt och självförklarande.
+
+3. Kärnfunktionalitet (Moduler)
+Modul A: Projekt & Delägarhantering
+Funktion: En inställningssida där användaren kan mata in och spara information om delägarna.
+
+Data som sparas:
+
+Lista över delägare.
+
+För varje delägare: Namn, Personnummer, Ägarandel i %.
+
+Krav: Systemet måste validera att summan av ägarandelar är exakt 100%.
+
+Modul B: Import av Bokföringsdata
+Funktion: En uppladdningsfunktion för bokföringsdata. I första hand en SIE-fil (specifikt format SIE4).
+
+Krav:
+
+Verktyget ska kunna läsa och tolka den valda filen.
+
+För MVP-versionen fokuserar vi enbart på formatet SIE4.
+
+Saldon för alla konton ska visas i en enkel översikt efter import.
+
+Modul C: Justeringsmodul ("Bokslutsverifikat")
+Funktion: Ett gränssnitt för att skapa ett virtuellt "bokslutsverifikat" som justerar saldon.
+
+Krav:
+
+Användaren ska kunna lägga till rader i en tabell: Konto, Beskrivning, Debet, Kredit.
+
+Systemet ska varna om verifikatet inte balanserar.
+
+Verifikatet sparas och kopplas till den importerade filen.
+
+Modul D: Bearbetning & Fördelning
+Funktion: En "Kör"-knapp som utför den huvudsakliga logiken.
+
+Process:
+
+Tar saldon från SIE-filen.
+
+Applicerar justeringarna från Modul C.
+
+Skapar en justerad resultat- och balansräkning.
+
+Använder mappningen från Modul G för att summera saldon till NE-bilagans fält.
+
+Beräknar kapitalunderlaget för räntefördelning.
+
+Fördelar resultat och kapitalunderlag per delägare.
+
+Beräknar positiv räntefördelning (baserat på värden från Modul H).
+
+Beräknar schablonavdrag för egenavgifter (baserat på värden från Modul H).
+
+Modul E: Granskning & Rapport
+Funktion: En kontrollsida som visualiserar NE-bilagan med delägare som kolumner för enkel granskning.
+
+Krav: Oförändrade.
+
+Modul F: SRU-Export
+Funktion: En "Exportera SRU-fil"-knapp.
+
+Krav: Oförändrade.
+
+Modul G: SRU-Mappning
+Funktion: En inställningssida för att se och justera mappningen mellan bokföringskonton och SRU-koder.
+
+Krav: Oförändrade.
+
+Modul H: Inställningar för Skattesatser & Gränser
+Funktion: En inställningssida för att hantera officiella skattesatser och belopp per beskattningsår.
+
+Krav:
+
+Användaren ska kunna välja år.
+
+Systemet ska vara förladdat med officiella värden.
+
+Justerbara fält: Statslåneränta (SLR), Procentsats egenavgifter, etc.
+
+4. Användarflöde (Steg-för-steg)
+Första Gången:
+
+Lägg till delägare (Modul A).
+
+Granska/justera SRU-mappning (Modul G).
+
+Verifiera årets skattesatser (Modul H).
+
+Årlig Process:
+
+Välj beskattningsår (Modul H).
+
+Ladda upp SIE-fil (Modul B).
+
+Skapa bokslutsverifikat (Modul C).
+
+Klicka "Bearbeta" (Modul D).
+
+Granska resultat (Modul E).
+
+Exportera SRU-fil (Modul F).
+
+5. Teknisk Specifikation (för Replit)
+Backend: Python (Flask).
+
+Frontend: HTML, CSS (Tailwind), minimal JavaScript.
+
+Databas: Google Cloud Firestore.
+
+6. Definition av MVP (Minimum Viable Product)
+Allt i Kärnfunktionalitet A-H.
+
+Fokus på att läsa SIE4-filer.
+
+Hantering av räntefördelning och schablonavdrag för egenavgifter.
+
+Expansionsfond och periodiseringsfond hanteras ej.
+
+En redigerbar SRU-mappning och inställningssida för skattesatser.
+
+Ingen inloggning.
