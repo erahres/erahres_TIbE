@@ -1,4 +1,5 @@
 import { 
+  type User, type InsertUser,
   type Project, type InsertProject,
   type CoOwner, type InsertCoOwner,
   type SieFile, type InsertSieFile,
@@ -6,23 +7,32 @@ import {
   type ProcessingResult,
   type SruMapping, type InsertSruMapping,
   type TaxRate, type InsertTaxRate,
-  projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates
+  users, projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
+import session from "express-session";
+import connectPg from "connect-pg-simple";
+import { pool } from "./db";
 
 export interface IStorage {
+  // Users
+  createUser(user: InsertUser): Promise<User>;
+  getUser(id: number): Promise<User | undefined>;
+  getUserByUsername(username: string): Promise<User | undefined>;
+
   // Projects
   createProject(project: InsertProject): Promise<Project>;
   getProject(id: string): Promise<Project | undefined>;
-  getCurrentProject(): Promise<Project | undefined>;
-  updateProject(id: string, project: Partial<Project>): Promise<Project>;
+  getCurrentProject(userId: number): Promise<Project | undefined>;
+  getUserProjects(userId: number): Promise<Project[]>;
+  updateProject(userId: number, id: string, project: Partial<Project>): Promise<Project>;
 
   // Co-owners
   createCoOwner(coOwner: InsertCoOwner): Promise<CoOwner>;
   getCoOwners(projectId: string): Promise<CoOwner[]>;
-  updateCoOwner(id: string, coOwner: Partial<CoOwner>): Promise<CoOwner>;
-  deleteCoOwner(id: string): Promise<void>;
+  updateCoOwner(userId: number, id: string, coOwner: Partial<CoOwner>): Promise<CoOwner>;
+  deleteCoOwner(userId: number, id: string): Promise<void>;
 
   // SIE Files
   createSieFile(sieFile: InsertSieFile): Promise<SieFile>;
@@ -31,8 +41,8 @@ export interface IStorage {
   // Adjustment Entries
   createAdjustmentEntry(entry: InsertAdjustmentEntry): Promise<AdjustmentEntry>;
   getAdjustmentEntries(projectId: string): Promise<AdjustmentEntry[]>;
-  updateAdjustmentEntry(id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry>;
-  deleteAdjustmentEntry(id: string): Promise<void>;
+  updateAdjustmentEntry(userId: number, id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry>;
+  deleteAdjustmentEntry(userId: number, id: string): Promise<void>;
 
   // Processing Results
   createProcessingResult(result: Omit<ProcessingResult, 'id' | 'createdAt'>): Promise<ProcessingResult>;
@@ -46,12 +56,22 @@ export interface IStorage {
   getTaxRates(year: number): Promise<TaxRate | undefined>;
   createTaxRates(rates: InsertTaxRate): Promise<TaxRate>;
   updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate>;
+
+  // Session store
+  sessionStore: session.SessionStore;
 }
 
+const PostgresSessionStore = connectPg(session);
+
 export class DatabaseStorage implements IStorage {
+  public sessionStore: session.SessionStore;
   private initialized = false;
 
   constructor() {
+    this.sessionStore = new PostgresSessionStore({ 
+      pool, 
+      createTableIfMissing: true 
+    });
     this.initializeDefaults();
   }
 
@@ -98,6 +118,26 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
+  // Users
+  async createUser(insertUser: InsertUser): Promise<User> {
+    const [user] = await db.insert(users)
+      .values(insertUser)
+      .returning();
+    return user;
+  }
+
+  async getUser(id: number): Promise<User | undefined> {
+    const [user] = await db.select().from(users)
+      .where(eq(users.id, id));
+    return user || undefined;
+  }
+
+  async getUserByUsername(username: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users)
+      .where(eq(users.username, username));
+    return user || undefined;
+  }
+
   // Projects
   async createProject(insertProject: InsertProject): Promise<Project> {
     const [project] = await db.insert(projects)
@@ -112,27 +152,34 @@ export class DatabaseStorage implements IStorage {
     return project || undefined;
   }
 
-  async getCurrentProject(): Promise<Project | undefined> {
-    // Get the most recently created project as the current one
+  async getCurrentProject(userId: number): Promise<Project | undefined> {
+    // Get the most recently created project for the user
     const [project] = await db.select().from(projects)
-      .orderBy(projects.createdAt)
+      .where(eq(projects.userId, userId))
+      .orderBy(desc(projects.createdAt))
       .limit(1);
     
     if (!project) {
-      // Create default project if none exists
-      return this.createProject({ name: "Skogsfastighet", taxYear: 2024 });
+      // Create default project if none exists for user
+      return this.createProject({ userId, name: "Skogsfastighet", taxYear: 2024 });
     }
     
     return project;
   }
 
-  async updateProject(id: string, project: Partial<Project>): Promise<Project> {
+  async getUserProjects(userId: number): Promise<Project[]> {
+    return await db.select().from(projects)
+      .where(eq(projects.userId, userId))
+      .orderBy(projects.createdAt);
+  }
+
+  async updateProject(userId: number, id: string, project: Partial<Project>): Promise<Project> {
     const [updated] = await db.update(projects)
       .set({ ...project, updatedAt: new Date() })
-      .where(eq(projects.id, id))
+      .where(and(eq(projects.id, id), eq(projects.userId, userId)))
       .returning();
     
-    if (!updated) throw new Error("Project not found");
+    if (!updated) throw new Error("Project not found or access denied");
     return updated;
   }
 
@@ -152,7 +199,18 @@ export class DatabaseStorage implements IStorage {
       .where(eq(coOwners.projectId, projectId));
   }
 
-  async updateCoOwner(id: string, coOwner: Partial<CoOwner>): Promise<CoOwner> {
+  async updateCoOwner(userId: number, id: string, coOwner: Partial<CoOwner>): Promise<CoOwner> {
+    // First verify the user owns the project that contains this co-owner
+    const existingCoOwner = await db.select()
+      .from(coOwners)
+      .innerJoin(projects, eq(coOwners.projectId, projects.id))
+      .where(and(eq(coOwners.id, id), eq(projects.userId, userId)))
+      .limit(1);
+
+    if (existingCoOwner.length === 0) {
+      throw new Error("Co-owner not found or access denied");
+    }
+
     const [updated] = await db.update(coOwners)
       .set(coOwner)
       .where(eq(coOwners.id, id))
@@ -162,7 +220,18 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async deleteCoOwner(id: string): Promise<void> {
+  async deleteCoOwner(userId: number, id: string): Promise<void> {
+    // First verify the user owns the project that contains this co-owner
+    const existingCoOwner = await db.select()
+      .from(coOwners)
+      .innerJoin(projects, eq(coOwners.projectId, projects.id))
+      .where(and(eq(coOwners.id, id), eq(projects.userId, userId)))
+      .limit(1);
+
+    if (existingCoOwner.length === 0) {
+      throw new Error("Co-owner not found or access denied");
+    }
+
     await db.delete(coOwners).where(eq(coOwners.id, id));
   }
 
@@ -197,7 +266,18 @@ export class DatabaseStorage implements IStorage {
       .where(eq(adjustmentEntries.projectId, projectId));
   }
 
-  async updateAdjustmentEntry(id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry> {
+  async updateAdjustmentEntry(userId: number, id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry> {
+    // First verify the user owns the project that contains this adjustment
+    const existingEntry = await db.select()
+      .from(adjustmentEntries)
+      .innerJoin(projects, eq(adjustmentEntries.projectId, projects.id))
+      .where(and(eq(adjustmentEntries.id, id), eq(projects.userId, userId)))
+      .limit(1);
+
+    if (existingEntry.length === 0) {
+      throw new Error("Adjustment entry not found or access denied");
+    }
+
     const [updated] = await db.update(adjustmentEntries)
       .set(entry)
       .where(eq(adjustmentEntries.id, id))
@@ -207,7 +287,18 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async deleteAdjustmentEntry(id: string): Promise<void> {
+  async deleteAdjustmentEntry(userId: number, id: string): Promise<void> {
+    // First verify the user owns the project that contains this adjustment
+    const existingEntry = await db.select()
+      .from(adjustmentEntries)
+      .innerJoin(projects, eq(adjustmentEntries.projectId, projects.id))
+      .where(and(eq(adjustmentEntries.id, id), eq(projects.userId, userId)))
+      .limit(1);
+
+    if (existingEntry.length === 0) {
+      throw new Error("Adjustment entry not found or access denied");
+    }
+
     await db.delete(adjustmentEntries).where(eq(adjustmentEntries.id, id));
   }
 

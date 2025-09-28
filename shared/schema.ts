@@ -1,10 +1,20 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, decimal, integer, jsonb, timestamp, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, decimal, integer, jsonb, timestamp, boolean, serial } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  username: text("username").unique().notNull(),
+  password: text("password").notNull(),
+  email: text("email"),
+  name: text("name"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const projects = pgTable("projects", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: integer("user_id").references(() => users.id).notNull(),
   name: text("name").notNull(),
   taxYear: integer("tax_year").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -67,6 +77,11 @@ export const taxRates = pgTable("tax_rates", {
 });
 
 // Insert schemas
+export const insertUserSchema = createInsertSchema(users).omit({
+  id: true,
+  createdAt: true,
+});
+
 export const insertProjectSchema = createInsertSchema(projects).omit({
   id: true,
   createdAt: true,
@@ -88,6 +103,7 @@ export const insertSieFileSchema = createInsertSchema(sieFiles).omit({
 
 export const insertAdjustmentEntrySchema = createInsertSchema(adjustmentEntries).omit({
   id: true,
+  projectId: true, // Client doesn't send projectId, backend adds it
   createdAt: true,
 });
 
@@ -100,6 +116,9 @@ export const insertTaxRateSchema = createInsertSchema(taxRates).omit({
 });
 
 // Types
+export type User = typeof users.$inferSelect;
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type PublicUser = Omit<User, 'password'>;
 export type Project = typeof projects.$inferSelect;
 export type InsertProject = z.infer<typeof insertProjectSchema>;
 export type CoOwner = typeof coOwners.$inferSelect;

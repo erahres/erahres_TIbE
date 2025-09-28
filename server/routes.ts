@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { setupAuth } from "./auth";
 import { SieParser } from "./services/sieParser";
 import { TaxCalculator } from "./services/taxCalculator";
 import { SruGenerator } from "./services/sruGenerator";
@@ -14,31 +15,46 @@ import multer from "multer";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+// Middleware to require authentication
+function requireAuth(req: any, res: any, next: any) {
+  if (!req.isAuthenticated()) {
+    return res.status(401).json({ message: "Authentication required" });
+  }
+  next();
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Setup authentication routes
+  setupAuth(app);
+
   // Projects
-  app.get("/api/project", async (req, res) => {
+  app.get("/api/project", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       res.json(project);
     } catch (error) {
       res.status(500).json({ message: "Failed to get project" });
     }
   });
 
-  app.patch("/api/project/:id", async (req, res) => {
+  app.patch("/api/project/:id", requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
-      const project = await storage.updateProject(id, req.body);
+      const project = await storage.updateProject(req.user!.id, id, req.body);
       res.json(project);
     } catch (error) {
-      res.status(500).json({ message: "Failed to update project" });
+      if (error instanceof Error && error.message.includes("access denied")) {
+        res.status(404).json({ message: "Project not found" });
+      } else {
+        res.status(500).json({ message: "Failed to update project" });
+      }
     }
   });
 
   // Co-owners
-  app.get("/api/co-owners", async (req, res) => {
+  app.get("/api/co-owners", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
@@ -49,9 +65,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/co-owners", async (req, res) => {
+  app.post("/api/co-owners", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
@@ -83,30 +99,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/co-owners/:id", async (req, res) => {
+  app.patch("/api/co-owners/:id", requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
-      const coOwner = await storage.updateCoOwner(id, req.body);
+      const coOwner = await storage.updateCoOwner(req.user!.id, id, req.body);
       res.json(coOwner);
     } catch (error) {
-      res.status(500).json({ message: "Failed to update co-owner" });
+      if (error instanceof Error && error.message.includes("access denied")) {
+        res.status(404).json({ message: "Co-owner not found" });
+      } else {
+        res.status(500).json({ message: "Failed to update co-owner" });
+      }
     }
   });
 
-  app.delete("/api/co-owners/:id", async (req, res) => {
+  app.delete("/api/co-owners/:id", requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
-      await storage.deleteCoOwner(id);
+      await storage.deleteCoOwner(req.user!.id, id);
       res.json({ success: true });
     } catch (error) {
-      res.status(500).json({ message: "Failed to delete co-owner" });
+      if (error instanceof Error && error.message.includes("access denied")) {
+        res.status(404).json({ message: "Co-owner not found" });
+      } else {
+        res.status(500).json({ message: "Failed to delete co-owner" });
+      }
     }
   });
 
   // SIE File upload
-  app.post("/api/sie-upload", upload.single('sieFile'), async (req, res) => {
+  app.post("/api/sie-upload", requireAuth, upload.single('sieFile'), async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
@@ -136,9 +160,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/sie-file", async (req, res) => {
+  app.get("/api/sie-file", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
@@ -150,9 +174,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Adjustment entries
-  app.get("/api/adjustments", async (req, res) => {
+  app.get("/api/adjustments", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
@@ -163,43 +187,49 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/adjustments", async (req, res) => {
+  app.post("/api/adjustments", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
 
-      const validated = insertAdjustmentEntrySchema.parse({
-        ...req.body,
+      const validated = insertAdjustmentEntrySchema.parse(req.body);
+
+      const entry = await storage.createAdjustmentEntry({
+        ...validated,
         projectId: project.id
       });
-
-      const entry = await storage.createAdjustmentEntry(validated);
       res.json(entry);
     } catch (error) {
       if (error instanceof Error && error.name === 'ZodError') {
-        res.status(400).json({ message: "Invalid input data", errors: error });
+        console.error('Adjustment validation error:', error.message, 'Request body:', req.body);
+        res.status(400).json({ message: "Invalid input data", errors: error.message });
       } else {
+        console.error('Adjustment creation error:', error);
         res.status(500).json({ message: "Failed to create adjustment entry" });
       }
     }
   });
 
-  app.delete("/api/adjustments/:id", async (req, res) => {
+  app.delete("/api/adjustments/:id", requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
-      await storage.deleteAdjustmentEntry(id);
+      await storage.deleteAdjustmentEntry(req.user!.id, id);
       res.json({ success: true });
     } catch (error) {
-      res.status(500).json({ message: "Failed to delete adjustment entry" });
+      if (error instanceof Error && error.message.includes("access denied")) {
+        res.status(404).json({ message: "Adjustment entry not found" });
+      } else {
+        res.status(500).json({ message: "Failed to delete adjustment entry" });
+      }
     }
   });
 
   // Processing
-  app.post("/api/process", async (req, res) => {
+  app.post("/api/process", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
@@ -247,9 +277,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/results", async (req, res) => {
+  app.get("/api/results", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
@@ -261,9 +291,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // SRU Export
-  app.get("/api/sru-export", async (req, res) => {
+  app.get("/api/sru-export", requireAuth, async (req, res) => {
     try {
-      const project = await storage.getCurrentProject();
+      const project = await storage.getCurrentProject(req.user!.id);
       if (!project) {
         return res.status(404).json({ message: "No project found" });
       }
