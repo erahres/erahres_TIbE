@@ -5,9 +5,11 @@ import {
   type AdjustmentEntry, type InsertAdjustmentEntry,
   type ProcessingResult,
   type SruMapping, type InsertSruMapping,
-  type TaxRate, type InsertTaxRate
+  type TaxRate, type InsertTaxRate,
+  projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates
 } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { db } from "./db";
+import { eq, and } from "drizzle-orm";
 
 export interface IStorage {
   // Projects
@@ -46,208 +48,223 @@ export interface IStorage {
   updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate>;
 }
 
-export class MemStorage implements IStorage {
-  private projects: Map<string, Project> = new Map();
-  private coOwners: Map<string, CoOwner> = new Map();
-  private sieFiles: Map<string, SieFile> = new Map();
-  private adjustmentEntries: Map<string, AdjustmentEntry> = new Map();
-  private processingResults: Map<string, ProcessingResult> = new Map();
-  private sruMappings: Map<string, SruMapping> = new Map();
-  private taxRates: Map<string, TaxRate> = new Map();
-  private currentProjectId: string | null = null;
+export class DatabaseStorage implements IStorage {
+  private initialized = false;
 
   constructor() {
     this.initializeDefaults();
   }
 
-  private initializeDefaults() {
-    // Initialize default SRU mappings
-    const defaultMappings = [
-      { accountNumber: "3000", sruCode: "701", description: "Försäljning trävaror" },
-      { accountNumber: "4010", sruCode: "702", description: "Material och varor" },
-      { accountNumber: "5010", sruCode: "703", description: "Lokalkostnader" },
-      { accountNumber: "6110", sruCode: "704", description: "Kontorsmaterial" },
-      { accountNumber: "7210", sruCode: "705", description: "Avskrivningar" },
-    ];
+  private async initializeDefaults() {
+    if (this.initialized) return;
+    
+    try {
+      // Check if we have any SRU mappings, if not initialize defaults
+      const existingSruMappings = await db.select().from(sruMappings).limit(1);
+      if (existingSruMappings.length === 0) {
+        const defaultMappings = [
+          { accountNumber: "3000", sruCode: "701", description: "Försäljning trävaror" },
+          { accountNumber: "4010", sruCode: "702", description: "Material och varor" },
+          { accountNumber: "5010", sruCode: "703", description: "Lokalkostnader" },
+          { accountNumber: "6110", sruCode: "704", description: "Kontorsmaterial" },
+          { accountNumber: "7210", sruCode: "705", description: "Avskrivningar" },
+        ];
 
-    defaultMappings.forEach(mapping => {
-      const id = randomUUID();
-      this.sruMappings.set(id, {
-        id,
-        ...mapping,
-        isActive: true,
-      });
-    });
+        await db.insert(sruMappings).values(
+          defaultMappings.map(mapping => ({
+            ...mapping,
+            isActive: true,
+          }))
+        );
+      }
 
-    // Initialize default tax rates for 2024
-    const taxRateId = randomUUID();
-    this.taxRates.set(taxRateId, {
-      id: taxRateId,
-      taxYear: 2024,
-      stateLoanRate: "1.25",
-      selfEmploymentTaxRate: "28.97",
-      isActive: true,
-    });
+      // Check if we have tax rates for 2024, if not initialize defaults
+      const existing2024Rates = await db.select().from(taxRates)
+        .where(and(eq(taxRates.taxYear, 2024), eq(taxRates.isActive, true)))
+        .limit(1);
+      
+      if (existing2024Rates.length === 0) {
+        await db.insert(taxRates).values({
+          taxYear: 2024,
+          stateLoanRate: "1.25",
+          selfEmploymentTaxRate: "28.97",
+          isActive: true,
+        });
+      }
+
+      this.initialized = true;
+    } catch (error) {
+      console.warn("Failed to initialize defaults:", error);
+    }
   }
 
+  // Projects
   async createProject(insertProject: InsertProject): Promise<Project> {
-    const id = randomUUID();
-    const project: Project = {
-      ...insertProject,
-      id,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    this.projects.set(id, project);
-    this.currentProjectId = id;
+    const [project] = await db.insert(projects)
+      .values(insertProject)
+      .returning();
     return project;
   }
 
   async getProject(id: string): Promise<Project | undefined> {
-    return this.projects.get(id);
+    const [project] = await db.select().from(projects)
+      .where(eq(projects.id, id));
+    return project || undefined;
   }
 
   async getCurrentProject(): Promise<Project | undefined> {
-    if (!this.currentProjectId) {
+    // Get the most recently created project as the current one
+    const [project] = await db.select().from(projects)
+      .orderBy(projects.createdAt)
+      .limit(1);
+    
+    if (!project) {
       // Create default project if none exists
       return this.createProject({ name: "Skogsfastighet", taxYear: 2024 });
     }
-    return this.projects.get(this.currentProjectId);
+    
+    return project;
   }
 
   async updateProject(id: string, project: Partial<Project>): Promise<Project> {
-    const existing = this.projects.get(id);
-    if (!existing) throw new Error("Project not found");
+    const [updated] = await db.update(projects)
+      .set({ ...project, updatedAt: new Date() })
+      .where(eq(projects.id, id))
+      .returning();
     
-    const updated: Project = { ...existing, ...project, updatedAt: new Date() };
-    this.projects.set(id, updated);
+    if (!updated) throw new Error("Project not found");
     return updated;
   }
 
+  // Co-owners
   async createCoOwner(insertCoOwner: InsertCoOwner): Promise<CoOwner> {
-    const id = randomUUID();
-    const coOwner: CoOwner = {
-      ...insertCoOwner,
-      ownershipPercentage: insertCoOwner.ownershipPercentage.toString(),
-      id,
-      createdAt: new Date(),
-    };
-    this.coOwners.set(id, coOwner);
+    const [coOwner] = await db.insert(coOwners)
+      .values({
+        ...insertCoOwner,
+        ownershipPercentage: insertCoOwner.ownershipPercentage.toString(),
+      })
+      .returning();
     return coOwner;
   }
 
   async getCoOwners(projectId: string): Promise<CoOwner[]> {
-    return Array.from(this.coOwners.values()).filter(o => o.projectId === projectId);
+    return await db.select().from(coOwners)
+      .where(eq(coOwners.projectId, projectId));
   }
 
   async updateCoOwner(id: string, coOwner: Partial<CoOwner>): Promise<CoOwner> {
-    const existing = this.coOwners.get(id);
-    if (!existing) throw new Error("Co-owner not found");
+    const [updated] = await db.update(coOwners)
+      .set(coOwner)
+      .where(eq(coOwners.id, id))
+      .returning();
     
-    const updated: CoOwner = { ...existing, ...coOwner };
-    this.coOwners.set(id, updated);
+    if (!updated) throw new Error("Co-owner not found");
     return updated;
   }
 
   async deleteCoOwner(id: string): Promise<void> {
-    this.coOwners.delete(id);
+    await db.delete(coOwners).where(eq(coOwners.id, id));
   }
 
+  // SIE Files
   async createSieFile(insertSieFile: InsertSieFile): Promise<SieFile> {
-    const id = randomUUID();
-    const sieFile: SieFile = {
-      ...insertSieFile,
-      id,
-      uploadedAt: new Date(),
-    };
-    this.sieFiles.set(id, sieFile);
+    const [sieFile] = await db.insert(sieFiles)
+      .values(insertSieFile)
+      .returning();
     return sieFile;
   }
 
   async getSieFile(projectId: string): Promise<SieFile | undefined> {
-    return Array.from(this.sieFiles.values()).find(f => f.projectId === projectId);
+    const [sieFile] = await db.select().from(sieFiles)
+      .where(eq(sieFiles.projectId, projectId));
+    return sieFile || undefined;
   }
 
+  // Adjustment Entries
   async createAdjustmentEntry(insertEntry: InsertAdjustmentEntry): Promise<AdjustmentEntry> {
-    const id = randomUUID();
-    const entry: AdjustmentEntry = {
-      ...insertEntry,
-      debit: insertEntry.debit ?? "0",
-      credit: insertEntry.credit ?? "0",
-      id,
-      createdAt: new Date(),
-    };
-    this.adjustmentEntries.set(id, entry);
+    const [entry] = await db.insert(adjustmentEntries)
+      .values({
+        ...insertEntry,
+        debit: insertEntry.debit ?? "0",
+        credit: insertEntry.credit ?? "0",
+      })
+      .returning();
     return entry;
   }
 
   async getAdjustmentEntries(projectId: string): Promise<AdjustmentEntry[]> {
-    return Array.from(this.adjustmentEntries.values()).filter(e => e.projectId === projectId);
+    return await db.select().from(adjustmentEntries)
+      .where(eq(adjustmentEntries.projectId, projectId));
   }
 
   async updateAdjustmentEntry(id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry> {
-    const existing = this.adjustmentEntries.get(id);
-    if (!existing) throw new Error("Adjustment entry not found");
+    const [updated] = await db.update(adjustmentEntries)
+      .set(entry)
+      .where(eq(adjustmentEntries.id, id))
+      .returning();
     
-    const updated: AdjustmentEntry = { ...existing, ...entry };
-    this.adjustmentEntries.set(id, updated);
+    if (!updated) throw new Error("Adjustment entry not found");
     return updated;
   }
 
   async deleteAdjustmentEntry(id: string): Promise<void> {
-    this.adjustmentEntries.delete(id);
+    await db.delete(adjustmentEntries).where(eq(adjustmentEntries.id, id));
   }
 
+  // Processing Results
   async createProcessingResult(result: Omit<ProcessingResult, 'id' | 'createdAt'>): Promise<ProcessingResult> {
-    const id = randomUUID();
-    const processingResult: ProcessingResult = {
-      ...result,
-      id,
-      createdAt: new Date(),
-    };
-    this.processingResults.set(id, processingResult);
+    const [processingResult] = await db.insert(processingResults)
+      .values(result)
+      .returning();
     return processingResult;
   }
 
   async getProcessingResults(projectId: string): Promise<ProcessingResult[]> {
-    return Array.from(this.processingResults.values()).filter(r => r.projectId === projectId);
+    return await db.select().from(processingResults)
+      .where(eq(processingResults.projectId, projectId));
   }
 
+  // SRU Mappings
   async getSruMappings(): Promise<SruMapping[]> {
-    return Array.from(this.sruMappings.values()).filter(m => m.isActive);
+    await this.initializeDefaults();
+    return await db.select().from(sruMappings)
+      .where(eq(sruMappings.isActive, true));
   }
 
   async updateSruMapping(id: string, mapping: Partial<SruMapping>): Promise<SruMapping> {
-    const existing = this.sruMappings.get(id);
-    if (!existing) throw new Error("SRU mapping not found");
+    const [updated] = await db.update(sruMappings)
+      .set(mapping)
+      .where(eq(sruMappings.id, id))
+      .returning();
     
-    const updated: SruMapping = { ...existing, ...mapping };
-    this.sruMappings.set(id, updated);
+    if (!updated) throw new Error("SRU mapping not found");
     return updated;
   }
 
+  // Tax Rates
   async getTaxRates(year: number): Promise<TaxRate | undefined> {
-    return Array.from(this.taxRates.values()).find(r => r.taxYear === year && r.isActive);
+    await this.initializeDefaults();
+    const [taxRate] = await db.select().from(taxRates)
+      .where(and(eq(taxRates.taxYear, year), eq(taxRates.isActive, true)));
+    return taxRate || undefined;
   }
 
   async createTaxRates(insertRates: InsertTaxRate): Promise<TaxRate> {
-    const id = randomUUID();
-    const taxRates: TaxRate = {
-      ...insertRates,
-      id,
-    };
-    this.taxRates.set(id, taxRates);
-    return taxRates;
+    const [taxRate] = await db.insert(taxRates)
+      .values(insertRates)
+      .returning();
+    return taxRate;
   }
 
   async updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate> {
-    const existing = this.taxRates.get(id);
-    if (!existing) throw new Error("Tax rates not found");
+    const [updated] = await db.update(taxRates)
+      .set(rates)
+      .where(eq(taxRates.id, id))
+      .returning();
     
-    const updated: TaxRate = { ...existing, ...rates };
-    this.taxRates.set(id, updated);
+    if (!updated) throw new Error("Tax rates not found");
     return updated;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();

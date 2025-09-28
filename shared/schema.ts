@@ -61,8 +61,8 @@ export const sruMappings = pgTable("sru_mappings", {
 export const taxRates = pgTable("tax_rates", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   taxYear: integer("tax_year").notNull(),
-  stateLoanRate: decimal("state_loan_rate", { precision: 5, scale: 4 }).notNull(),
-  selfEmploymentTaxRate: decimal("self_employment_tax_rate", { precision: 5, scale: 4 }).notNull(),
+  stateLoanRate: decimal("state_loan_rate", { precision: 6, scale: 4 }).notNull(),
+  selfEmploymentTaxRate: decimal("self_employment_tax_rate", { precision: 6, scale: 2 }).notNull(),
   isActive: boolean("is_active").default(true),
 });
 
