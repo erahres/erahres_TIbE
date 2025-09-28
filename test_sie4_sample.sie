@@ -1,0 +1,24 @@
+#FORMAT SIE
+#SIETYP 4
+#PROGRAM "Skogsfastighet" 1.0
+#GEN 20241201
+#FNAMN "Skogsfastighet AB"
+#ORGNR 556789-0123
+#KONTO 1000 "Kassa"
+#KONTO 1500 "Kundfordringar"
+#KONTO 2000 "Leverantörsskulder"
+#KONTO 3000 "Intäkter försäljning"
+#KONTO 4000 "Kostnader material"
+#KONTO 8000 "Skogskonto"
+#KONTO 8010 "Avverkningsintäkter"
+#KONTO 8020 "Skogsvårdskostnader"
+#IB 0 1000 50000.00
+#IB 0 1500 25000.00
+#IB 0 2000 -15000.00
+#IB 0 8000 1500000.00
+#UB 0 1000 45000.00
+#UB 0 1500 30000.00
+#UB 0 2000 -20000.00
+#UB 0 8000 1485000.00
+#RES 0 8010 250000.00
+#RES 0 8020 -35000.00
