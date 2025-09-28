@@ -12,8 +12,13 @@ import {
   insertTaxRateSchema 
 } from "@shared/schema";
 import multer from "multer";
+import { parse } from "csv-parse/sync";
 
 const upload = multer({ storage: multer.memoryStorage() });
+const csvUpload = multer({ 
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+});
 
 // Middleware to require authentication
 function requireAuth(req: any, res: any, next: any) {
@@ -124,6 +129,158 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } else {
         res.status(500).json({ message: "Failed to delete co-owner" });
       }
+    }
+  });
+
+  // CSV import for co-owners
+  app.post("/api/co-owners/import-csv", requireAuth, csvUpload.single('csvFile'), async (req, res) => {
+    try {
+      const project = await storage.getCurrentProject(req.user!.id);
+      if (!project) {
+        return res.status(404).json({ message: "No project found" });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({ 
+          success: false, 
+          message: "No CSV file uploaded" 
+        });
+      }
+
+      // Parse CSV content
+      const csvContent = req.file.buffer.toString('utf-8');
+      let records: any[];
+      
+      try {
+        records = parse(csvContent, {
+          columns: true,
+          skip_empty_lines: true,
+          trim: true,
+          bom: true // Handle BOM for UTF-8 files
+        });
+      } catch (parseError) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid CSV format. Please check the file structure."
+        });
+      }
+
+      if (records.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "CSV file is empty or has no valid data rows."
+        });
+      }
+
+      // Expected headers: namn, personnummer, ägarandel
+      const requiredHeaders = ['namn', 'personnummer', 'ägarandel'];
+      const csvHeaders = Object.keys(records[0]);
+      const missingHeaders = requiredHeaders.filter(header => 
+        !csvHeaders.some(csvHeader => 
+          csvHeader.toLowerCase().includes(header.toLowerCase())
+        )
+      );
+
+      if (missingHeaders.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Missing required columns: ${missingHeaders.join(', ')}`
+        });
+      }
+
+      // Find the actual column names (case-insensitive)
+      const nameCol = csvHeaders.find(h => h.toLowerCase().includes('namn'));
+      const personalNumberCol = csvHeaders.find(h => h.toLowerCase().includes('personnummer'));
+      const ownershipCol = csvHeaders.find(h => h.toLowerCase().includes('ägarandel'));
+
+      const errors: string[] = [];
+      const validCoOwners: any[] = [];
+      let totalOwnership = 0;
+
+      // Validate each record
+      for (let i = 0; i < records.length; i++) {
+        const row = records[i];
+        const rowNum = i + 2; // +2 because of header row and 0-based index
+
+        const name = row[nameCol!]?.trim();
+        const personalNumber = row[personalNumberCol!]?.trim();
+        const ownershipStr = row[ownershipCol!]?.toString().trim();
+
+        // Validate name
+        if (!name) {
+          errors.push(`Row ${rowNum}: Name is required`);
+          continue;
+        }
+
+        // Validate personal number format (YYYYMMDD-XXXX)
+        if (!personalNumber || !/^\d{8}-\d{4}$/.test(personalNumber)) {
+          errors.push(`Row ${rowNum}: Invalid personal number format. Use YYYYMMDD-XXXX`);
+          continue;
+        }
+
+        // Validate ownership percentage
+        const ownership = parseFloat(ownershipStr?.replace(',', '.') || '0');
+        if (isNaN(ownership) || ownership <= 0 || ownership > 100) {
+          errors.push(`Row ${rowNum}: Invalid ownership percentage. Must be between 0.01 and 100`);
+          continue;
+        }
+
+        totalOwnership += ownership;
+        validCoOwners.push({
+          name,
+          personalNumber,
+          ownershipPercentage: ownership,
+          projectId: project.id
+        });
+      }
+
+      // Check if total ownership exceeds 100%
+      if (totalOwnership > 100) {
+        errors.push(`Total ownership (${totalOwnership.toFixed(2)}%) exceeds 100%`);
+      }
+
+      // Check for ownership conflicts with existing co-owners
+      const existingOwners = await storage.getCoOwners(project.id);
+      const existingTotal = existingOwners.reduce((sum, owner) => 
+        sum + parseFloat(owner.ownershipPercentage), 0
+      );
+      
+      if (existingTotal + totalOwnership > 100) {
+        errors.push(`Combined ownership with existing co-owners (${(existingTotal + totalOwnership).toFixed(2)}%) would exceed 100%`);
+      }
+
+      if (errors.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Validation errors found",
+          errors
+        });
+      }
+
+      // Import valid co-owners
+      let importedCount = 0;
+      for (const coOwnerData of validCoOwners) {
+        try {
+          await storage.createCoOwner(coOwnerData);
+          importedCount++;
+        } catch (error) {
+          errors.push(`Failed to import ${coOwnerData.name}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        }
+      }
+
+      res.json({
+        success: true,
+        message: `Successfully imported ${importedCount} co-owners`,
+        imported: importedCount,
+        errors: errors.length > 0 ? errors : undefined
+      });
+
+    } catch (error) {
+      console.error('CSV import error:', error);
+      res.status(500).json({
+        success: false,
+        message: "Failed to import CSV file"
+      });
     }
   });
 

@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import ProgressIndicator from "@/components/layout/ProgressIndicator";
 import AddCoOwnerForm from "@/components/co-owners/AddCoOwnerForm";
+import CsvUploadForm from "@/components/co-owners/CsvUploadForm";
 import ValidationSummary from "@/components/co-owners/ValidationSummary";
 import CoOwnersList from "@/components/co-owners/CoOwnersList";
 
@@ -51,7 +52,10 @@ export default function CoOwnersPage() {
       <ProgressIndicator steps={progressSteps} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <AddCoOwnerForm />
+        <div className="space-y-6">
+          <AddCoOwnerForm />
+          <CsvUploadForm />
+        </div>
         <ValidationSummary 
           totalOwnership={totalOwnership} 
           coOwnerCount={coOwners.length} 
