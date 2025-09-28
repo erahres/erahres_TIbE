@@ -57,9 +57,27 @@ export default function TaxRatesPage() {
 
   const updateTaxRatesMutation = useMutation({
     mutationFn: async (data: TaxRatesFormData) => {
-      if (!taxRates) throw new Error("No tax rates found");
-      const response = await apiRequest("PATCH", `/api/tax-rates/${taxRates.id}`, data);
-      return response.json();
+      // Convert numbers to strings for decimal fields
+      const requestData = {
+        stateLoanRate: data.stateLoanRate.toString(),
+        selfEmploymentTaxRate: data.selfEmploymentTaxRate.toString(),
+        taxYear: parseInt(selectedYear),
+        isActive: true,
+      };
+
+      if (taxRates) {
+        // Update existing tax rates
+        const patchData = {
+          stateLoanRate: data.stateLoanRate.toString(),
+          selfEmploymentTaxRate: data.selfEmploymentTaxRate.toString(),
+        };
+        const response = await apiRequest("PATCH", `/api/tax-rates/${taxRates.id}`, patchData);
+        return response.json();
+      } else {
+        // Create new tax rates for this year
+        const response = await apiRequest("POST", `/api/tax-rates`, requestData);
+        return response.json();
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/tax-rates', selectedYear] });

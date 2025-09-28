@@ -42,6 +42,7 @@ export interface IStorage {
 
   // Tax Rates
   getTaxRates(year: number): Promise<TaxRate | undefined>;
+  createTaxRates(rates: InsertTaxRate): Promise<TaxRate>;
   updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate>;
 }
 
@@ -227,6 +228,16 @@ export class MemStorage implements IStorage {
 
   async getTaxRates(year: number): Promise<TaxRate | undefined> {
     return Array.from(this.taxRates.values()).find(r => r.taxYear === year && r.isActive);
+  }
+
+  async createTaxRates(insertRates: InsertTaxRate): Promise<TaxRate> {
+    const id = randomUUID();
+    const taxRates: TaxRate = {
+      ...insertRates,
+      id,
+    };
+    this.taxRates.set(id, taxRates);
+    return taxRates;
   }
 
   async updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate> {

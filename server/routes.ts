@@ -318,6 +318,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/tax-rates", async (req, res) => {
+    try {
+      const validated = insertTaxRateSchema.parse(req.body);
+      const taxRates = await storage.createTaxRates(validated);
+      res.json(taxRates);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to create tax rates" });
+    }
+  });
+
   app.patch("/api/tax-rates/:id", async (req, res) => {
     try {
       const { id } = req.params;
