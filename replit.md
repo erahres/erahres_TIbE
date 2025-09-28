@@ -1,10 +1,10 @@
-# Swedish Forest Property Tax Declaration Tool
+# Swedish Joint Business Tax Declaration Tool
 
 ## Overview
 
-This is a web-based tool for automating tax declaration processes for jointly-owned forest properties in Sweden. The application streamlines the workflow from accounting data import to individual tax form generation (NE-bilagor) and SRU file creation for digital submission to the Swedish Tax Agency (Skatteverket).
+This is a web-based tool for automating tax declaration processes for joint business ventures in Sweden where multiple individual business owners (enskilda näringsidkare) collaborate in a shared operation. The application streamlines the workflow from accounting data import to individual tax form generation (NE-bilagor) and SRU file creation for digital submission to the Swedish Tax Agency (Skatteverket).
 
-The system is designed to minimize manual work and reduce errors when distributing financial results among co-owners based on their ownership percentages.
+The system is designed for scenarios where partners agree to run a joint business operation but each participant must file their own individual business tax declaration (NE-bilaga). It minimizes manual work and reduces errors when distributing financial results among partners based on their ownership percentages.
 
 ## User Preferences
 
@@ -35,7 +35,7 @@ Preferred communication style: Simple, everyday language.
 
 ### Data Storage Design
 - **Projects**: Main container for tax year and co-owner data
-- **Co-owners**: Individual owners with personal numbers and ownership percentages
+- **Co-owners**: Individual business partners with personal numbers and ownership percentages
 - **SIE Files**: Uploaded accounting data with parsed account information
 - **Adjustment Entries**: Manual corrections to accounting data (virtual "bokslutverifikat")
 - **Processing Results**: Calculated tax forms and allocations per co-owner
