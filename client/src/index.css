@@ -1,0 +1,68 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: hsl(248, 250, 252);
+  --foreground: hsl(15, 23, 42);
+  --card: hsl(255, 255, 255);
+  --card-foreground: hsl(15, 23, 42);
+  --popover: hsl(255, 255, 255);
+  --popover-foreground: hsl(15, 23, 42);
+  --primary: hsl(30, 64, 175);
+  --primary-foreground: hsl(248, 250, 252);
+  --secondary: hsl(100, 116, 139);
+  --secondary-foreground: hsl(15, 23, 42);
+  --muted: hsl(241, 245, 249);
+  --muted-foreground: hsl(100, 116, 139);
+  --accent: hsl(16, 185, 129);
+  --accent-foreground: hsl(15, 23, 42);
+  --destructive: hsl(220, 38, 38);
+  --destructive-foreground: hsl(248, 250, 252);
+  --border: hsl(226, 232, 240);
+  --input: hsl(226, 232, 240);
+  --ring: hsl(30, 64, 175);
+  --radius: 8px;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-serif: "Georgia", serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --chart-1: hsl(54, 162, 235);
+  --chart-2: hsl(255, 99, 132);
+  --chart-3: hsl(255, 206, 86);
+  --chart-4: hsl(75, 192, 192);
+  --chart-5: hsl(153, 102, 255);
+}
+
+.dark {
+  --background: hsl(15, 23, 42);
+  --foreground: hsl(248, 250, 252);
+  --card: hsl(30, 41, 59);
+  --card-foreground: hsl(248, 250, 252);
+  --popover: hsl(30, 41, 59);
+  --popover-foreground: hsl(248, 250, 252);
+  --primary: hsl(59, 130, 246);
+  --primary-foreground: hsl(15, 23, 42);
+  --secondary: hsl(71, 85, 105);
+  --secondary-foreground: hsl(248, 250, 252);
+  --muted: hsl(51, 65, 85);
+  --muted-foreground: hsl(148, 163, 184);
+  --accent: hsl(34, 197, 94);
+  --accent-foreground: hsl(15, 23, 42);
+  --destructive: hsl(239, 68, 68);
+  --destructive-foreground: hsl(248, 250, 252);
+  --border: hsl(51, 65, 85);
+  --input: hsl(51, 65, 85);
+  --ring: hsl(59, 130, 246);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+    font-family: var(--font-sans);
+  }
+}

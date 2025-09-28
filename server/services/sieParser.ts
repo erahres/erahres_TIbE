@@ -1,0 +1,75 @@
+import { Account } from "@shared/schema";
+
+export class SieParser {
+  static parseSie4File(content: string): Account[] {
+    const lines = content.split('\n').map(line => line.trim());
+    const accounts: Account[] = [];
+    const accountBalances = new Map<string, { name: string, balance: number }>();
+
+    for (const line of lines) {
+      if (line.startsWith('#KONTO ')) {
+        // Parse account definition: #KONTO kontonr "kontonamn"
+        const match = line.match(/#KONTO\s+(\d+)\s+"([^"]+)"/);
+        if (match) {
+          const [, number, name] = match;
+          accountBalances.set(number, { name, balance: 0 });
+        }
+      } else if (line.startsWith('#IB ')) {
+        // Parse initial balance: #IB årsnr kontonr saldo
+        const parts = line.split(/\s+/);
+        if (parts.length >= 4) {
+          const accountNumber = parts[2];
+          const balance = parseFloat(parts[3]);
+          const existing = accountBalances.get(accountNumber);
+          if (existing) {
+            accountBalances.set(accountNumber, { ...existing, balance });
+          }
+        }
+      } else if (line.startsWith('#UB ')) {
+        // Parse final balance: #UB årsnr kontonr saldo
+        const parts = line.split(/\s+/);
+        if (parts.length >= 4) {
+          const accountNumber = parts[2];
+          const balance = parseFloat(parts[3]);
+          const existing = accountBalances.get(accountNumber);
+          if (existing) {
+            accountBalances.set(accountNumber, { ...existing, balance });
+          }
+        }
+      } else if (line.startsWith('#RES ')) {
+        // Parse result balance: #RES årsnr kontonr saldo
+        const parts = line.split(/\s+/);
+        if (parts.length >= 4) {
+          const accountNumber = parts[2];
+          const balance = parseFloat(parts[3]);
+          const existing = accountBalances.get(accountNumber);
+          if (existing) {
+            accountBalances.set(accountNumber, { ...existing, balance });
+          }
+        }
+      }
+    }
+
+    // Convert to Account array
+    accountBalances.forEach((data, number) => {
+      accounts.push({
+        number,
+        name: data.name,
+        balance: data.balance
+      });
+    });
+
+    return accounts.sort((a, b) => a.number.localeCompare(b.number));
+  }
+
+  static validateSie4Format(content: string): boolean {
+    const lines = content.split('\n');
+    
+    // Check for required SIE4 headers
+    const hasFormat = lines.some(line => line.trim().startsWith('#FORMAT SIE'));
+    const hasProgram = lines.some(line => line.trim().startsWith('#PROGRAM'));
+    const hasGenDate = lines.some(line => line.trim().startsWith('#GEN'));
+    
+    return hasFormat && hasProgram && hasGenDate;
+  }
+}
