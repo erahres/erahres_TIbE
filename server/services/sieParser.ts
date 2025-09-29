@@ -66,10 +66,16 @@ export class SieParser {
     const lines = content.split('\n');
     
     // Check for required SIE4 headers
-    const hasFormat = lines.some(line => line.trim().startsWith('#FORMAT SIE'));
+    // FORMAT can be SIE, PC8, or other valid SIE format identifiers
+    const hasFormat = lines.some(line => {
+      const trimmed = line.trim();
+      return trimmed.startsWith('#FORMAT SIE') || 
+             trimmed.startsWith('#FORMAT PC8') ||
+             trimmed.startsWith('#FORMAT');
+    });
     const hasProgram = lines.some(line => line.trim().startsWith('#PROGRAM'));
-    const hasGenDate = lines.some(line => line.trim().startsWith('#GEN'));
+    const hasSieType = lines.some(line => line.trim().startsWith('#SIETYP'));
     
-    return hasFormat && hasProgram && hasGenDate;
+    return hasFormat && hasProgram && hasSieType;
   }
 }
