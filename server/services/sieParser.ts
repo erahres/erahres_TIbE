@@ -77,7 +77,6 @@ export class SieParser {
     const sieIndicators = [hasProgram, hasFormat, hasFlag, hasOrgnr].filter(Boolean).length;
     
     console.log('SIE4 Validation - hasSieType:', hasSieType, 'sieIndicators:', sieIndicators);
-    console.log('First 10 lines:', lines.slice(0, 10));
     
     return hasSieType && sieIndicators >= 1;
   }

@@ -13,6 +13,7 @@ import {
 } from "@shared/schema";
 import multer from "multer";
 import { parse } from "csv-parse/sync";
+import * as iconv from "iconv-lite";
 
 const upload = multer({ storage: multer.memoryStorage() });
 const csvUpload = multer({ 
@@ -296,34 +297,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "No file uploaded" });
       }
 
-      // Try different encodings commonly used in Swedish SIE files
-      let content: string;
-      let encoding = 'utf-8';
+      // Convert to UTF-8 and normalize (always store as UTF-8 for correct Swedish characters)
+      let content: string = '';
+      let buffer = req.file.buffer;
+      
+      // Strip BOM if present
+      if (buffer.length >= 3 && buffer[0] === 0xEF && buffer[1] === 0xBB && buffer[2] === 0xBF) {
+        buffer = buffer.slice(3);
+      }
       
       try {
         // First try UTF-8
-        content = req.file.buffer.toString('utf-8');
-        console.log('Trying UTF-8 encoding');
-        
-        if (!SieParser.validateSie4Format(content)) {
-          // Try Latin-1 (ISO-8859-1) which is common in Swedish files
-          console.log('UTF-8 failed, trying latin1');
-          content = req.file.buffer.toString('latin1');
-          encoding = 'latin1';
-          
-          if (!SieParser.validateSie4Format(content)) {
-            // Try Windows-1252 (CP1252) 
-            console.log('latin1 failed, trying binary as fallback');
-            content = req.file.buffer.toString('binary');
-            encoding = 'binary';
-          }
+        content = buffer.toString('utf-8');
+        // Validate UTF-8 by round-trip test
+        if (Buffer.from(content, 'utf-8').equals(buffer)) {
+          console.log('File is valid UTF-8');
+        } else {
+          throw new Error('Invalid UTF-8');
         }
       } catch (error) {
-        console.log('Encoding error:', error);
-        content = req.file.buffer.toString('utf-8');
+        console.log('Converting from legacy encoding to UTF-8');
+        // Try common Swedish encodings and convert to UTF-8
+        const encodings = ['cp1252', 'iso-8859-1', 'cp850'];
+        let converted = false;
+        
+        for (const encoding of encodings) {
+          try {
+            if (iconv.encodingExists(encoding)) {
+              content = iconv.decode(buffer, encoding);
+              console.log(`Successfully converted from ${encoding} to UTF-8`);
+              converted = true;
+              break;
+            }
+          } catch (e) {
+            continue;
+          }
+        }
+        
+        if (!converted) {
+          return res.status(400).json({ 
+            message: "File must be SIE4 format in UTF-8 encoding (or convertible to UTF-8)" 
+          });
+        }
       }
       
-      console.log(`Using encoding: ${encoding}`);
+      // Normalize line endings to LF
+      content = content.replace(/\r\n?/g, '\n');
       
       if (!SieParser.validateSie4Format(content)) {
         return res.status(400).json({ message: "Invalid SIE4 file format" });
@@ -381,8 +400,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const validated = insertAdjustmentEntrySchema.parse(req.body);
 
       const entry = await storage.createAdjustmentEntry({
-        ...validated,
-        projectId: project.id
+        projectId: project.id,
+        accountNumber: validated.accountNumber,
+        description: validated.description,
+        debit: validated.debit,
+        credit: validated.credit
       });
       res.json(entry);
     } catch (error) {
