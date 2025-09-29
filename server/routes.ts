@@ -9,7 +9,8 @@ import {
   insertCoOwnerSchema, 
   insertAdjustmentEntrySchema,
   insertSruMappingSchema,
-  insertTaxRateSchema 
+  insertTaxRateSchema,
+  type Account 
 } from "@shared/schema";
 import multer from "multer";
 import { parse } from "csv-parse/sync";

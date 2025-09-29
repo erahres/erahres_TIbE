@@ -11,15 +11,15 @@ export class SieParser {
         // Parse account definition: #KONTO kontonr "kontonamn" or #KONTO kontonr kontonamn
         // Handle both quoted and unquoted account names
         const quotedMatch = line.match(/#KONTO\s+(\d+)\s+"([^"]+)"/);
-        const unquotedMatch = line.match(/#KONTO\s+(\d+)\s+(.+)$/);
+        const unquotedMatch = line.match(/#KONTO\s+(\d+)\s+([^\r\n]+)/);
         
         if (quotedMatch) {
           const [, number, name] = quotedMatch;
           accountBalances.set(number, { name, balance: 0 });
         } else if (unquotedMatch) {
           const [, number, name] = unquotedMatch;
-          // Remove any trailing whitespace, carriage returns, and line feeds
-          const cleanName = name.replace(/[\r\n]+/g, '').trim();
+          // Remove any trailing whitespace
+          const cleanName = name.trim();
           accountBalances.set(number, { name: cleanName, balance: 0 });
         }
       } else if (line.startsWith('#IB ')) {

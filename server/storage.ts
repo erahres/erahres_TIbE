@@ -8,6 +8,7 @@ import {
   type SruMapping, type InsertSruMapping,
   type TaxRate, type InsertTaxRate,
   type AccountOverview,
+  type Account,
   users, projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates
 } from "@shared/schema";
 import { db } from "./db";

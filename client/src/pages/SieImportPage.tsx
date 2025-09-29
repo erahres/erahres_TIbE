@@ -65,6 +65,29 @@ export default function SieImportPage() {
     },
   });
 
+  const reparseMutation = useMutation({
+    mutationFn: async () => {
+      return await apiRequest('/api/sie-reparse', {
+        method: 'POST',
+      });
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['/api/sie-file'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/accounts-overview'] });
+      toast({
+        title: "SIE-fil re-parsad",
+        description: `Filen innehåller nu ${data.accountCount} konton`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Re-parsning misslyckades",
+        description: error.message || "Kunde inte re-parsa SIE-filen",
+        variant: "destructive",
+      });
+    },
+  });
+
   const onDrop = useCallback((acceptedFiles: File[]) => {
     const file = acceptedFiles[0];
     if (file) {
@@ -139,10 +162,21 @@ export default function SieImportPage() {
             {existingSieFile && (
               <div className="mt-4 p-3 bg-muted rounded-md">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">{existingSieFile.filename}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {new Date(existingSieFile.uploadedAt).toLocaleDateString('sv-SE')}
-                  </span>
+                  <div className="flex-1">
+                    <div className="text-sm font-medium">{existingSieFile.filename}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {new Date(existingSieFile.uploadedAt).toLocaleDateString('sv-SE')} • {existingSieFile.accounts.length} konton
+                    </div>
+                  </div>
+                  <Button 
+                    variant="outline" 
+                    size="sm"
+                    onClick={() => reparseMutation.mutate()}
+                    disabled={reparseMutation.isPending}
+                    data-testid="button-reparse-sie"
+                  >
+                    {reparseMutation.isPending ? 'Re-parsar...' : 'Re-parsa'}
+                  </Button>
                 </div>
               </div>
             )}
