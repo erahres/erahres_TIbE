@@ -296,7 +296,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "No file uploaded" });
       }
 
-      const content = req.file.buffer.toString('utf-8');
+      // Try different encodings commonly used in Swedish SIE files
+      let content: string;
+      let encoding = 'utf-8';
+      
+      try {
+        // First try UTF-8
+        content = req.file.buffer.toString('utf-8');
+        console.log('Trying UTF-8 encoding');
+        
+        if (!SieParser.validateSie4Format(content)) {
+          // Try Latin-1 (ISO-8859-1) which is common in Swedish files
+          console.log('UTF-8 failed, trying latin1');
+          content = req.file.buffer.toString('latin1');
+          encoding = 'latin1';
+          
+          if (!SieParser.validateSie4Format(content)) {
+            // Try Windows-1252 (CP1252) 
+            console.log('latin1 failed, trying binary as fallback');
+            content = req.file.buffer.toString('binary');
+            encoding = 'binary';
+          }
+        }
+      } catch (error) {
+        console.log('Encoding error:', error);
+        content = req.file.buffer.toString('utf-8');
+      }
+      
+      console.log(`Using encoding: ${encoding}`);
       
       if (!SieParser.validateSie4Format(content)) {
         return res.status(400).json({ message: "Invalid SIE4 file format" });
