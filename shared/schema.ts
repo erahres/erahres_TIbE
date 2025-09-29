@@ -140,6 +140,18 @@ export interface Account {
   balance: number;
 }
 
+// Account overview for adjustments table
+export interface AccountOverview {
+  accountNumber: string;
+  name: string;
+  openingBalance: number;
+  adjustmentDebit: number;
+  adjustmentCredit: number;
+  adjustmentNet: number;
+  existingAdjustments: number;
+  finalBalance: number;
+}
+
 // NE Form data structure
 export interface NEFormData {
   income: number;

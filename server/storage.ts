@@ -7,6 +7,7 @@ import {
   type ProcessingResult,
   type SruMapping, type InsertSruMapping,
   type TaxRate, type InsertTaxRate,
+  type AccountOverview,
   users, projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates
 } from "@shared/schema";
 import { db } from "./db";
@@ -43,6 +44,10 @@ export interface IStorage {
   getAdjustmentEntries(projectId: string): Promise<AdjustmentEntry[]>;
   updateAdjustmentEntry(userId: number, id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry>;
   deleteAdjustmentEntry(userId: number, id: string): Promise<void>;
+  createBatchAdjustmentEntries(projectId: string, entries: Omit<InsertAdjustmentEntry, 'projectId'>[]): Promise<AdjustmentEntry[]>;
+  
+  // Account Overview
+  getAccountsOverview(projectId: string): Promise<AccountOverview[]>;
 
   // Processing Results
   createProcessingResult(result: Omit<ProcessingResult, 'id' | 'createdAt'>): Promise<ProcessingResult>;
@@ -300,6 +305,67 @@ export class DatabaseStorage implements IStorage {
     }
 
     await db.delete(adjustmentEntries).where(eq(adjustmentEntries.id, id));
+  }
+
+  async createBatchAdjustmentEntries(projectId: string, entries: Omit<InsertAdjustmentEntry, 'projectId'>[]): Promise<AdjustmentEntry[]> {
+    const insertData = entries.map(entry => ({
+      ...entry,
+      projectId,
+      debit: entry.debit ?? "0",
+      credit: entry.credit ?? "0",
+    }));
+
+    const created = await db.insert(adjustmentEntries)
+      .values(insertData)
+      .returning();
+    
+    return created;
+  }
+
+  async getAccountsOverview(projectId: string): Promise<AccountOverview[]> {
+    // Get SIE file accounts
+    const sieFile = await this.getSieFile(projectId);
+    if (!sieFile) {
+      return [];
+    }
+
+    const accounts = sieFile.accounts as Account[];
+    
+    // Get all adjustments for this project
+    const adjustments = await this.getAdjustmentEntries(projectId);
+    
+    // Group adjustments by account number
+    const adjustmentsByAccount = adjustments.reduce((acc, adjustment) => {
+      if (!acc[adjustment.accountNumber]) {
+        acc[adjustment.accountNumber] = [];
+      }
+      acc[adjustment.accountNumber].push(adjustment);
+      return acc;
+    }, {} as Record<string, AdjustmentEntry[]>);
+
+    // Create overview for each account
+    const overview: AccountOverview[] = accounts.map(account => {
+      const accountAdjustments = adjustmentsByAccount[account.number] || [];
+      
+      const adjustmentDebit = accountAdjustments.reduce((sum, adj) => 
+        sum + (parseFloat(adj.debit || "0")), 0);
+      const adjustmentCredit = accountAdjustments.reduce((sum, adj) => 
+        sum + (parseFloat(adj.credit || "0")), 0);
+      const adjustmentNet = adjustmentDebit - adjustmentCredit;
+      
+      return {
+        accountNumber: account.number,
+        name: account.name,
+        openingBalance: account.balance,
+        adjustmentDebit,
+        adjustmentCredit,
+        adjustmentNet,
+        existingAdjustments: accountAdjustments.length,
+        finalBalance: account.balance + adjustmentNet
+      };
+    });
+
+    return overview.sort((a, b) => a.accountNumber.localeCompare(b.accountNumber));
   }
 
   // Processing Results
