@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -13,107 +12,200 @@ import ProgressIndicator from "@/components/layout/ProgressIndicator";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import { Search } from "lucide-react";
 
-const adjustmentSchema = z.object({
-  accountNumber: z.string().min(1, "Kontonummer krävs"),
-  description: z.string().min(1, "Beskrivning krävs"),
-  debit: z.number().min(0),
-  credit: z.number().min(0),
-}).refine(data => data.debit > 0 || data.credit > 0, {
-  message: "Antingen debet eller kredit måste vara större än 0"
+const adjustmentRowSchema = z.object({
+  accountNumber: z.string(),
+  description: z.string().optional().default(""),
+  debit: z.string().optional().default("0"),
+  credit: z.string().optional().default("0"),
+}).refine(data => {
+  const debit = parseFloat(data.debit || "0");
+  const credit = parseFloat(data.credit || "0");
+  return debit >= 0 && credit >= 0;
+}, {
+  message: "Debet och kredit måste vara ≥ 0"
+}).refine(data => {
+  const debit = parseFloat(data.debit || "0");
+  const credit = parseFloat(data.credit || "0");
+  // Only validate if description is provided
+  if (data.description && data.description.trim()) {
+    return debit > 0 || credit > 0;
+  }
+  return true;
+}, {
+  message: "Om beskrivning anges måste debet eller kredit vara > 0"
 });
 
-type AdjustmentFormData = z.infer<typeof adjustmentSchema>;
+const batchAdjustmentSchema = z.object({
+  adjustments: z.array(adjustmentRowSchema)
+}).refine(data => {
+  const filledRows = data.adjustments.filter(row => 
+    row.description && row.description.trim() && 
+    (parseFloat(row.debit || "0") > 0 || parseFloat(row.credit || "0") > 0)
+  );
+  
+  if (filledRows.length === 0) return true; // No adjustments is valid
+  
+  const totalDebit = filledRows.reduce((sum, row) => sum + parseFloat(row.debit || "0"), 0);
+  const totalCredit = filledRows.reduce((sum, row) => sum + parseFloat(row.credit || "0"), 0);
+  return Math.abs(totalDebit - totalCredit) < 0.01;
+}, {
+  message: "Totalt debet måste vara lika med totalt kredit",
+  path: ["adjustments"]
+});
 
-interface AdjustmentEntry {
-  id: string;
+type BatchAdjustmentFormData = z.infer<typeof batchAdjustmentSchema>;
+
+interface AccountOverview {
   accountNumber: string;
-  description: string;
-  debit: string;
-  credit: string;
+  name: string;
+  openingBalance: number;
+  adjustmentDebit: number;
+  adjustmentCredit: number;
+  adjustmentNet: number;
+  existingAdjustments: number;
+  finalBalance: number;
 }
 
 export default function AdjustmentsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [searchTerm, setSearchTerm] = useState("");
 
-  const { data: adjustments = [], isLoading } = useQuery<AdjustmentEntry[]>({
-    queryKey: ['/api/adjustments'],
+  const { data: accountsOverview = [], isLoading } = useQuery<AccountOverview[]>({
+    queryKey: ['/api/accounts-overview'],
   });
 
-  const form = useForm<AdjustmentFormData>({
-    resolver: zodResolver(adjustmentSchema),
+  // Filter accounts based on search term
+  const filteredAccounts = useMemo(() => {
+    if (!searchTerm.trim()) return accountsOverview;
+    const term = searchTerm.toLowerCase();
+    return accountsOverview.filter(account => 
+      account.accountNumber.toLowerCase().includes(term) ||
+      account.name.toLowerCase().includes(term)
+    );
+  }, [accountsOverview, searchTerm]);
+
+  // Initialize form with one row per account
+  const form = useForm<BatchAdjustmentFormData>({
+    resolver: zodResolver(batchAdjustmentSchema),
     defaultValues: {
-      accountNumber: "",
-      description: "",
-      debit: 0,
-      credit: 0,
+      adjustments: filteredAccounts.map(account => ({
+        accountNumber: account.accountNumber,
+        description: "",
+        debit: "0",
+        credit: "0",
+      }))
     },
   });
 
-  const createAdjustmentMutation = useMutation({
-    mutationFn: async (data: AdjustmentFormData) => {
-      const response = await apiRequest("POST", "/api/adjustments", data);
+  const { fields, replace } = useFieldArray({
+    control: form.control,
+    name: "adjustments"
+  });
+
+  // Update fields when filtered accounts change
+  useMemo(() => {
+    if (filteredAccounts.length > 0) {
+      replace(filteredAccounts.map(account => ({
+        accountNumber: account.accountNumber,
+        description: "",
+        debit: "0",
+        credit: "0",
+      })));
+    }
+  }, [filteredAccounts, replace]);
+
+  const saveBatchAdjustmentMutation = useMutation({
+    mutationFn: async (data: BatchAdjustmentFormData) => {
+      // Filter out empty rows (no description or amounts)
+      const validItems = data.adjustments.filter(adj => 
+        adj.description && adj.description.trim() && 
+        (parseFloat(adj.debit || "0") > 0 || parseFloat(adj.credit || "0") > 0)
+      );
+
+      if (validItems.length === 0) {
+        throw new Error("Inga justeringar att spara");
+      }
+
+      const response = await apiRequest("POST", "/api/adjustments/batch", {
+        items: validItems
+      });
       return response.json();
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/accounts-overview'] });
       queryClient.invalidateQueries({ queryKey: ['/api/adjustments'] });
-      form.reset();
+      
+      // Reset form
+      replace(filteredAccounts.map(account => ({
+        accountNumber: account.accountNumber,
+        description: "",
+        debit: "0",
+        credit: "0",
+      })));
+      
       toast({
-        title: "Justering tillagd",
-        description: "Justeringsposten har lagts till",
+        title: "Justeringar sparade",
+        description: "Bokslutsverifikatet har sparats",
       });
     },
-    onError: () => {
+    onError: (error: any) => {
       toast({
         title: "Fel",
-        description: "Kunde inte lägga till justering",
+        description: error?.message || "Kunde inte spara justeringar",
         variant: "destructive",
       });
     },
   });
 
-  const deleteAdjustmentMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiRequest("DELETE", `/api/adjustments/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/adjustments'] });
-      toast({
-        title: "Justering borttagen",
-        description: "Justeringsposten har tagits bort",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Fel",
-        description: "Kunde inte ta bort justering",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const onSubmit = (data: AdjustmentFormData) => {
-    createAdjustmentMutation.mutate(data);
+  const onSubmit = (data: BatchAdjustmentFormData) => {
+    saveBatchAdjustmentMutation.mutate(data);
   };
 
-  const handleDelete = (id: string) => {
-    if (window.confirm("Är du säker på att du vill ta bort denna justering?")) {
-      deleteAdjustmentMutation.mutate(id);
-    }
+  const clearRow = (index: number) => {
+    form.setValue(`adjustments.${index}.description`, "");
+    form.setValue(`adjustments.${index}.debit`, "0");
+    form.setValue(`adjustments.${index}.credit`, "0");
   };
 
-  const formatCurrency = (amount: string) => {
+  const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('sv-SE', {
       style: 'currency',
       currency: 'SEK',
       minimumFractionDigits: 2,
-    }).format(parseFloat(amount));
+    }).format(amount);
   };
 
-  const totalDebit = adjustments.reduce((sum, adj) => sum + parseFloat(adj.debit || '0'), 0);
-  const totalCredit = adjustments.reduce((sum, adj) => sum + parseFloat(adj.credit || '0'), 0);
+  // Watch form values for live calculations
+  const watchedAdjustments = form.watch("adjustments");
+  
+  const { totalDebit, totalCredit, pendingCount } = useMemo(() => {
+    const debit = watchedAdjustments.reduce((sum, adj) => {
+      if (adj.description && adj.description.trim()) {
+        return sum + parseFloat(adj.debit || "0");
+      }
+      return sum;
+    }, 0);
+    
+    const credit = watchedAdjustments.reduce((sum, adj) => {
+      if (adj.description && adj.description.trim()) {
+        return sum + parseFloat(adj.credit || "0");
+      }
+      return sum;
+    }, 0);
+    
+    const count = watchedAdjustments.filter(adj => 
+      adj.description && adj.description.trim() && 
+      (parseFloat(adj.debit || "0") > 0 || parseFloat(adj.credit || "0") > 0)
+    ).length;
+    
+    return { totalDebit: debit, totalCredit: credit, pendingCount: count };
+  }, [watchedAdjustments]);
+  
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.01;
+  const canSave = pendingCount > 0 && isBalanced;
 
   const progressSteps = [
     { number: 1, label: "Delägare", isCompleted: true },
@@ -122,141 +214,71 @@ export default function AdjustmentsPage() {
     { number: 4, label: "Export" },
   ];
 
+  if (isLoading) {
+    return <div className="flex items-center justify-center h-64">Laddar konton...</div>;
+  }
+
   return (
     <div className="space-y-8">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-foreground mb-2">Bokslutsverifikat</h1>
         <p className="text-muted-foreground">
-          Lägg till justeringar som ska appliceras på kontosaldona
+          Lägg till justeringar rad för rad i tabellen nedan
         </p>
       </div>
 
       <ProgressIndicator steps={progressSteps} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Add Adjustment Form */}
-        <Card>
+      {/* Search and Summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>Lägg till justering</CardTitle>
+            <CardTitle>Sök konton</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-              <div>
-                <Label htmlFor="accountNumber">Kontonummer</Label>
-                <Input
-                  id="accountNumber"
-                  placeholder="1510"
-                  {...form.register("accountNumber")}
-                  data-testid="input-account-number"
-                />
-                {form.formState.errors.accountNumber && (
-                  <p className="text-sm text-destructive mt-1">
-                    {form.formState.errors.accountNumber.message}
-                  </p>
-                )}
-              </div>
-              
-              <div>
-                <Label htmlFor="description">Beskrivning</Label>
-                <Input
-                  id="description"
-                  placeholder="Bokslutsverifikat"
-                  {...form.register("description")}
-                  data-testid="input-description"
-                />
-                {form.formState.errors.description && (
-                  <p className="text-sm text-destructive mt-1">
-                    {form.formState.errors.description.message}
-                  </p>
-                )}
-              </div>
-              
-              <div>
-                <Label htmlFor="debit">Debet</Label>
-                <Input
-                  id="debit"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  {...form.register("debit", { valueAsNumber: true })}
-                  data-testid="input-debit"
-                />
-              </div>
-              
-              <div>
-                <Label htmlFor="credit">Kredit</Label>
-                <Input
-                  id="credit"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  {...form.register("credit", { valueAsNumber: true })}
-                  data-testid="input-credit"
-                />
-              </div>
-              
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={createAdjustmentMutation.isPending}
-                data-testid="button-add-adjustment"
-              >
-                {createAdjustmentMutation.isPending ? (
-                  "Lägger till..."
-                ) : (
-                  <>
-                    <i className="fas fa-plus mr-2"></i>
-                    Lägg till
-                  </>
-                )}
-              </Button>
-            </form>
+            <div className="relative">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Sök efter kontonummer eller kontonamn..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-10"
+                data-testid="input-search-accounts"
+              />
+            </div>
           </CardContent>
         </Card>
 
-        {/* Balance Check */}
         <Card>
           <CardHeader>
             <CardTitle>Verifikatbalans</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <div className="text-sm text-muted-foreground">Total Debet</div>
-                  <div className="text-lg font-mono" data-testid="text-total-debit">
-                    {formatCurrency(totalDebit.toString())}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-sm text-muted-foreground">Total Kredit</div>
-                  <div className="text-lg font-mono" data-testid="text-total-credit">
-                    {formatCurrency(totalCredit.toString())}
-                  </div>
-                </div>
+            <div className="space-y-2">
+              <div className="flex justify-between">
+                <span className="text-sm text-muted-foreground">Debet:</span>
+                <span className="font-mono text-sm" data-testid="text-total-debit">
+                  {formatCurrency(totalDebit)}
+                </span>
               </div>
-              
-              <div className="pt-4 border-t">
-                <div className="flex items-center space-x-2">
-                  {isBalanced ? (
-                    <>
-                      <i className="fas fa-check-circle text-green-600"></i>
-                      <span className="text-sm font-medium text-green-600" data-testid="text-balanced">
-                        Verifikatet balanserar
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="fas fa-exclamation-triangle text-amber-600"></i>
-                      <span className="text-sm font-medium text-amber-600" data-testid="text-unbalanced">
-                        Differens: {formatCurrency(Math.abs(totalDebit - totalCredit).toString())}
-                      </span>
-                    </>
-                  )}
-                </div>
-                {!isBalanced && (
-                  <div className="text-xs text-muted-foreground mt-1">
-                    Debet och kredit måste vara lika stora
+              <div className="flex justify-between">
+                <span className="text-sm text-muted-foreground">Kredit:</span>
+                <span className="font-mono text-sm" data-testid="text-total-credit">
+                  {formatCurrency(totalCredit)}
+                </span>
+              </div>
+              <div className="pt-2 border-t">
+                {isBalanced ? (
+                  <div className="flex items-center text-green-600 text-sm">
+                    <i className="fas fa-check-circle mr-2"></i>
+                    <span data-testid="text-balanced">Balanserat</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center text-amber-600 text-sm">
+                    <i className="fas fa-exclamation-triangle mr-2"></i>
+                    <span data-testid="text-unbalanced">
+                      Diff: {formatCurrency(Math.abs(totalDebit - totalCredit))}
+                    </span>
                   </div>
                 )}
               </div>
@@ -264,109 +286,178 @@ export default function AdjustmentsPage() {
           </CardContent>
         </Card>
 
-        {/* Summary */}
         <Card>
           <CardHeader>
-            <CardTitle>Sammanfattning</CardTitle>
+            <CardTitle>Status</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 text-center">
-                <div>
-                  <div className="text-2xl font-bold text-foreground" data-testid="text-adjustments-count">
-                    {adjustments.length}
-                  </div>
-                  <div className="text-xs text-muted-foreground">Justeringar</div>
-                </div>
+            <div className="space-y-2">
+              <div className="flex justify-between">
+                <span className="text-sm text-muted-foreground">Konton:</span>
+                <span className="text-sm" data-testid="text-accounts-count">
+                  {filteredAccounts.length}
+                </span>
               </div>
-              
-              <div className="text-xs text-muted-foreground">
-                <i className="fas fa-info-circle mr-1"></i>
-                Justeringarna kommer att appliceras på kontosaldona vid bearbetning
+              <div className="flex justify-between">
+                <span className="text-sm text-muted-foreground">Justeringar:</span>
+                <span className="text-sm" data-testid="text-pending-count">
+                  {pendingCount}
+                </span>
               </div>
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Adjustments Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Bokslutsverifikat</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Konto</TableHead>
-                <TableHead>Beskrivning</TableHead>
-                <TableHead className="text-right">Debet</TableHead>
-                <TableHead className="text-right">Kredit</TableHead>
-                <TableHead className="text-center">Åtgärder</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {adjustments.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
-                    Inga justeringar har lagts till ännu
-                  </TableCell>
-                </TableRow>
-              ) : (
-                adjustments.map((adjustment) => (
-                  <TableRow key={adjustment.id} data-testid={`row-adjustment-${adjustment.id}`}>
-                    <TableCell className="font-mono">{adjustment.accountNumber}</TableCell>
-                    <TableCell>{adjustment.description}</TableCell>
+      {/* Main Accounts Table */}
+      <form onSubmit={form.handleSubmit(onSubmit)}>
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <CardTitle>Kontoöversikt och justeringar</CardTitle>
+              <Button
+                type="submit"
+                disabled={!canSave || saveBatchAdjustmentMutation.isPending}
+                data-testid="button-save-adjustments"
+              >
+                {saveBatchAdjustmentMutation.isPending ? (
+                  "Sparar..."
+                ) : (
+                  <>
+                    <i className="fas fa-save mr-2"></i>
+                    Spara alla justeringar
+                  </>
+                )}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="max-h-[600px] overflow-auto">
+              <Table>
+                <TableHeader className="sticky top-0 bg-background">
+                  <TableRow>
+                    <TableHead className="w-20">Konto</TableHead>
+                    <TableHead className="min-w-48">Kontonamn</TableHead>
+                    <TableHead className="w-24 text-right">Ingående</TableHead>
+                    <TableHead className="w-16 text-center">Befintlig</TableHead>
+                    <TableHead className="min-w-48">Beskrivning</TableHead>
+                    <TableHead className="w-24 text-right">Debet</TableHead>
+                    <TableHead className="w-24 text-right">Kredit</TableHead>
+                    <TableHead className="w-24 text-right">Slutbalans</TableHead>
+                    <TableHead className="w-16 text-center">Åtgärd</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {fields.map((field, index) => {
+                    const account = filteredAccounts[index];
+                    if (!account) return null;
+                    
+                    const currentDebit = parseFloat(form.watch(`adjustments.${index}.debit`) || "0");
+                    const currentCredit = parseFloat(form.watch(`adjustments.${index}.credit`) || "0");
+                    const projectedBalance = account.finalBalance + currentDebit - currentCredit;
+                    
+                    return (
+                      <TableRow key={field.id} data-testid={`row-account-${account.accountNumber}`}>
+                        <TableCell className="font-mono text-sm">
+                          {account.accountNumber}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {account.name}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-sm">
+                          {formatCurrency(account.openingBalance)}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          {account.existingAdjustments > 0 && (
+                            <Badge variant="secondary" className="text-xs">
+                              {account.existingAdjustments}
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            {...form.register(`adjustments.${index}.description`)}
+                            placeholder="Beskrivning..."
+                            className="h-8 text-sm"
+                            data-testid={`input-description-${account.accountNumber}`}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            {...form.register(`adjustments.${index}.debit`)}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="h-8 text-sm text-right"
+                            data-testid={`input-debit-${account.accountNumber}`}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            {...form.register(`adjustments.${index}.credit`)}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="h-8 text-sm text-right"
+                            data-testid={`input-credit-${account.accountNumber}`}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-sm">
+                          {formatCurrency(projectedBalance)}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => clearRow(index)}
+                            className="h-6 w-6 p-0"
+                            data-testid={`button-clear-${account.accountNumber}`}
+                          >
+                            <i className="fas fa-times text-xs"></i>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+                {pendingCount > 0 && (
+                  <TableRow className="font-medium bg-muted/50">
+                    <TableCell colSpan={5}>Summa justeringar</TableCell>
                     <TableCell className="text-right font-mono">
-                      {parseFloat(adjustment.debit) > 0 ? formatCurrency(adjustment.debit) : '-'}
+                      {formatCurrency(totalDebit)}
                     </TableCell>
                     <TableCell className="text-right font-mono">
-                      {parseFloat(adjustment.credit) > 0 ? formatCurrency(adjustment.credit) : '-'}
+                      {formatCurrency(totalCredit)}
                     </TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-center">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(adjustment.id)}
-                          className="text-destructive hover:text-destructive/80"
-                          data-testid={`button-delete-${adjustment.id}`}
-                        >
-                          <i className="fas fa-trash text-sm"></i>
-                        </Button>
-                      </div>
+                    <TableCell colSpan={2}>
+                      {isBalanced ? (
+                        <Badge variant="default" className="mx-auto">
+                          <i className="fas fa-check mr-1"></i>
+                          Balanserat
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="mx-auto">
+                          <i className="fas fa-exclamation-triangle mr-1"></i>
+                          Obalans
+                        </Badge>
+                      )}
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-            {adjustments.length > 0 && (
-              <TableRow className="font-medium bg-muted/50">
-                <TableCell colSpan={2}>Summa</TableCell>
-                <TableCell className="text-right font-mono">
-                  {formatCurrency(totalDebit.toString())}
-                </TableCell>
-                <TableCell className="text-right font-mono">
-                  {formatCurrency(totalCredit.toString())}
-                </TableCell>
-                <TableCell>
-                  {isBalanced ? (
-                    <Badge variant="default" className="mx-auto">
-                      <i className="fas fa-check mr-1"></i>
-                      Balanserat
-                    </Badge>
-                  ) : (
-                    <Badge variant="secondary" className="mx-auto">
-                      <i className="fas fa-exclamation-triangle mr-1"></i>
-                      Obalans
-                    </Badge>
-                  )}
-                </TableCell>
-              </TableRow>
+                )}
+              </Table>
+            </div>
+            
+            {form.formState.errors.adjustments && (
+              <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md">
+                <p className="text-sm text-destructive">
+                  {form.formState.errors.adjustments.message}
+                </p>
+              </div>
             )}
-          </Table>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </form>
 
       {/* Navigation */}
       <div className="flex items-center justify-between">
