@@ -65,25 +65,20 @@ export class SieParser {
   static validateSie4Format(content: string): boolean {
     const lines = content.split('\n');
     
-    // Check for required SIE4 headers
-    // FORMAT can be SIE, PC8, or other valid SIE format identifiers
-    const hasFormat = lines.some(line => {
-      const trimmed = line.trim();
-      return trimmed.startsWith('#FORMAT SIE') || 
-             trimmed.startsWith('#FORMAT PC8') ||
-             trimmed.startsWith('#FORMAT');
-    });
-    const hasProgram = lines.some(line => line.trim().startsWith('#PROGRAM'));
+    // More flexible validation for real-world SIE4 files
+    // Check for at least one SIE4-specific header indicating this is a SIE file
     const hasSieType = lines.some(line => line.trim().startsWith('#SIETYP'));
+    const hasProgram = lines.some(line => line.trim().startsWith('#PROGRAM'));
+    const hasFormat = lines.some(line => line.trim().startsWith('#FORMAT'));
+    const hasFlag = lines.some(line => line.trim().startsWith('#FLAGGA'));
+    const hasOrgnr = lines.some(line => line.trim().startsWith('#ORGNR'));
     
-    // Debug logging
-    console.log('SIE4 Validation Debug:');
-    console.log('Lines found:', lines.slice(0, 10).map(l => l.trim()));
-    console.log('Has FORMAT:', hasFormat);
-    console.log('Has PROGRAM:', hasProgram);
-    console.log('Has SIETYP:', hasSieType);
-    console.log('Validation result:', hasFormat && hasProgram && hasSieType);
+    // A valid SIE4 file should have SIETYP and at least one other SIE-specific header
+    const sieIndicators = [hasProgram, hasFormat, hasFlag, hasOrgnr].filter(Boolean).length;
     
-    return hasFormat && hasProgram && hasSieType;
+    console.log('SIE4 Validation - hasSieType:', hasSieType, 'sieIndicators:', sieIndicators);
+    console.log('First 10 lines:', lines.slice(0, 10));
+    
+    return hasSieType && sieIndicators >= 1;
   }
 }
