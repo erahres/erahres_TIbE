@@ -43,7 +43,7 @@ export interface IStorage {
   reparseSieFile(projectId: string): Promise<SieFile | undefined>;
 
   // Adjustment Entries
-  createAdjustmentEntry(entry: InsertAdjustmentEntry): Promise<AdjustmentEntry>;
+  createAdjustmentEntry(entry: InsertAdjustmentEntry & { projectId: string }): Promise<AdjustmentEntry>;
   getAdjustmentEntries(projectId: string): Promise<AdjustmentEntry[]>;
   updateAdjustmentEntry(userId: number, id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry>;
   deleteAdjustmentEntry(userId: number, id: string): Promise<void>;
@@ -276,7 +276,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Adjustment Entries
-  async createAdjustmentEntry(insertEntry: InsertAdjustmentEntry): Promise<AdjustmentEntry> {
+  async createAdjustmentEntry(insertEntry: InsertAdjustmentEntry & { projectId: string }): Promise<AdjustmentEntry> {
     const [entry] = await db.insert(adjustmentEntries)
       .values({
         ...insertEntry,

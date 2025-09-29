@@ -452,11 +452,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const validated = insertAdjustmentEntrySchema.parse(req.body);
 
       const entry = await storage.createAdjustmentEntry({
+        ...validated,
         projectId: project.id,
-        accountNumber: validated.accountNumber,
-        description: validated.description,
-        debit: validated.debit,
-        credit: validated.credit
       });
       res.json(entry);
     } catch (error) {
