@@ -76,6 +76,14 @@ export class SieParser {
     const hasProgram = lines.some(line => line.trim().startsWith('#PROGRAM'));
     const hasSieType = lines.some(line => line.trim().startsWith('#SIETYP'));
     
+    // Debug logging
+    console.log('SIE4 Validation Debug:');
+    console.log('Lines found:', lines.slice(0, 10).map(l => l.trim()));
+    console.log('Has FORMAT:', hasFormat);
+    console.log('Has PROGRAM:', hasProgram);
+    console.log('Has SIETYP:', hasSieType);
+    console.log('Validation result:', hasFormat && hasProgram && hasSieType);
+    
     return hasFormat && hasProgram && hasSieType;
   }
 }
