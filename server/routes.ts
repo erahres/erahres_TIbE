@@ -376,6 +376,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Re-parse SIE file with improved parser
+  app.post("/api/sie-reparse", requireAuth, async (req, res) => {
+    try {
+      const project = await storage.getCurrentProject(req.user!.id);
+      if (!project) {
+        return res.status(404).json({ message: "No project found" });
+      }
+      
+      const updatedSieFile = await storage.reparseSieFile(project.id);
+      if (!updatedSieFile) {
+        return res.status(404).json({ message: "No SIE file found to reparse" });
+      }
+
+      const accounts = updatedSieFile.accounts as Account[];
+      res.json({ 
+        message: "SIE file successfully re-parsed", 
+        accountCount: accounts.length,
+        accounts 
+      });
+    } catch (error) {
+      console.error('SIE reparse error:', error);
+      res.status(500).json({ message: "Failed to re-parse SIE file" });
+    }
+  });
+
   // Adjustment entries
   app.get("/api/adjustments", requireAuth, async (req, res) => {
     try {

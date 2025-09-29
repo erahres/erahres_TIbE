@@ -15,6 +15,7 @@ import { eq, and, desc } from "drizzle-orm";
 import session from "express-session";
 import connectPg from "connect-pg-simple";
 import { pool } from "./db";
+import { SieParser } from "./services/sieParser";
 
 export interface IStorage {
   // Users
@@ -38,6 +39,7 @@ export interface IStorage {
   // SIE Files
   createSieFile(sieFile: InsertSieFile): Promise<SieFile>;
   getSieFile(projectId: string): Promise<SieFile | undefined>;
+  reparseSieFile(projectId: string): Promise<SieFile | undefined>;
 
   // Adjustment Entries
   createAdjustmentEntry(entry: InsertAdjustmentEntry): Promise<AdjustmentEntry>;
@@ -252,6 +254,24 @@ export class DatabaseStorage implements IStorage {
     const [sieFile] = await db.select().from(sieFiles)
       .where(eq(sieFiles.projectId, projectId));
     return sieFile || undefined;
+  }
+
+  async reparseSieFile(projectId: string): Promise<SieFile | undefined> {
+    const sieFile = await this.getSieFile(projectId);
+    if (!sieFile) {
+      return undefined;
+    }
+
+    // Re-parse the SIE file content with improved parser
+    const accounts = SieParser.parseSie4File(sieFile.content);
+    
+    // Update the SIE file with new parsed accounts
+    const [updated] = await db.update(sieFiles)
+      .set({ accounts: accounts })
+      .where(eq(sieFiles.projectId, projectId))
+      .returning();
+    
+    return updated || undefined;
   }
 
   // Adjustment Entries

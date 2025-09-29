@@ -8,11 +8,19 @@ export class SieParser {
 
     for (const line of lines) {
       if (line.startsWith('#KONTO ')) {
-        // Parse account definition: #KONTO kontonr "kontonamn"
-        const match = line.match(/#KONTO\s+(\d+)\s+"([^"]+)"/);
-        if (match) {
-          const [, number, name] = match;
+        // Parse account definition: #KONTO kontonr "kontonamn" or #KONTO kontonr kontonamn
+        // Handle both quoted and unquoted account names
+        const quotedMatch = line.match(/#KONTO\s+(\d+)\s+"([^"]+)"/);
+        const unquotedMatch = line.match(/#KONTO\s+(\d+)\s+(.+)$/);
+        
+        if (quotedMatch) {
+          const [, number, name] = quotedMatch;
           accountBalances.set(number, { name, balance: 0 });
+        } else if (unquotedMatch) {
+          const [, number, name] = unquotedMatch;
+          // Remove any trailing whitespace, carriage returns, and line feeds
+          const cleanName = name.replace(/[\r\n]+/g, '').trim();
+          accountBalances.set(number, { name: cleanName, balance: 0 });
         }
       } else if (line.startsWith('#IB ')) {
         // Parse initial balance: #IB årsnr kontonr saldo
