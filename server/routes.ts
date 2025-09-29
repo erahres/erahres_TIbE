@@ -432,6 +432,66 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Account Overview
+  app.get("/api/accounts-overview", requireAuth, async (req, res) => {
+    try {
+      const project = await storage.getCurrentProject(req.user!.id);
+      if (!project) {
+        return res.status(404).json({ message: "No project found" });
+      }
+      const overview = await storage.getAccountsOverview(project.id);
+      res.json(overview);
+    } catch (error) {
+      console.error('Accounts overview error:', error);
+      res.status(500).json({ message: "Failed to get accounts overview" });
+    }
+  });
+
+  // Batch Adjustments
+  app.post("/api/adjustments/batch", requireAuth, async (req, res) => {
+    try {
+      const project = await storage.getCurrentProject(req.user!.id);
+      if (!project) {
+        return res.status(404).json({ message: "No project found" });
+      }
+
+      const { items } = req.body;
+      if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({ message: "Items array is required" });
+      }
+
+      // Validate each item
+      const validatedItems = items.map(item => {
+        try {
+          return insertAdjustmentEntrySchema.parse(item);
+        } catch (error) {
+          throw new Error(`Invalid item: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        }
+      });
+
+      // Check that debits and credits balance
+      const totalDebit = validatedItems.reduce((sum, item) => sum + parseFloat(item.debit || "0"), 0);
+      const totalCredit = validatedItems.reduce((sum, item) => sum + parseFloat(item.credit || "0"), 0);
+      const tolerance = 0.01; // Allow small rounding differences
+      
+      if (Math.abs(totalDebit - totalCredit) > tolerance) {
+        return res.status(400).json({ 
+          message: `Adjustments must balance: Debit ${totalDebit.toFixed(2)} ≠ Credit ${totalCredit.toFixed(2)}` 
+        });
+      }
+
+      const entries = await storage.createBatchAdjustmentEntries(project.id, validatedItems);
+      const updatedOverview = await storage.getAccountsOverview(project.id);
+      
+      res.json({ entries, overview: updatedOverview });
+    } catch (error) {
+      console.error('Batch adjustments error:', error);
+      res.status(500).json({ 
+        message: error instanceof Error ? error.message : "Failed to create batch adjustments" 
+      });
+    }
+  });
+
   // Processing
   app.post("/api/process", requireAuth, async (req, res) => {
     try {
