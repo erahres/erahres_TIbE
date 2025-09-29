@@ -69,7 +69,7 @@ Preferred communication style: Simple, everyday language.
 
 ### File Processing
 - **Multer**: File upload handling for SIE files
-- **Custom SIE Parser**: Swedish accounting format (SIE4) processing
+- **Custom SIE Parser**: Swedish accounting format (SIE4) processing (.se files)
 
 ### Development Tools
 - **TSX**: TypeScript execution for development

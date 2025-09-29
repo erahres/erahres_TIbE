@@ -75,7 +75,7 @@ export default function SieImportPage() {
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: {
-      'text/plain': ['.sie']
+      'text/plain': ['.se']
     },
     maxFiles: 1
   });
