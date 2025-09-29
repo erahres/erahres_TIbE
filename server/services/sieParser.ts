@@ -9,17 +9,19 @@ export class SieParser {
     for (const line of lines) {
       if (line.startsWith('#KONTO ')) {
         // Parse account definition: #KONTO kontonr "kontonamn" or #KONTO kontonr kontonamn
-        // Handle both quoted and unquoted account names
-        const quotedMatch = line.match(/#KONTO\s+(\d+)\s+"([^"]+)"/);
-        const unquotedMatch = line.match(/#KONTO\s+(\d+)\s+([^\r\n]+)/);
+        // Handle both quoted and unquoted account names with proper UTF-8 support
+        const quotedMatch = line.match(/#KONTO\s+(\d+)\s+"([^"]+)"/u);
+        const unquotedMatch = line.match(/#KONTO\s+(\d+)\s+([^\r\n]+)/u);
         
         if (quotedMatch) {
           const [, number, name] = quotedMatch;
-          accountBalances.set(number, { name, balance: 0 });
+          // Ensure proper UTF-8 handling for Swedish characters
+          const cleanName = name.trim().normalize('NFC');
+          accountBalances.set(number, { name: cleanName, balance: 0 });
         } else if (unquotedMatch) {
           const [, number, name] = unquotedMatch;
-          // Remove any trailing whitespace
-          const cleanName = name.trim();
+          // Remove any trailing whitespace and normalize UTF-8
+          const cleanName = name.trim().normalize('NFC');
           accountBalances.set(number, { name: cleanName, balance: 0 });
         }
       } else if (line.startsWith('#IB ')) {
@@ -27,9 +29,11 @@ export class SieParser {
         const parts = line.split(/\s+/);
         if (parts.length >= 4) {
           const accountNumber = parts[2];
-          const balance = parseFloat(parts[3]);
+          // Handle Swedish decimal format (comma instead of dot)
+          const balanceStr = parts[3].replace(',', '.');
+          const balance = parseFloat(balanceStr);
           const existing = accountBalances.get(accountNumber);
-          if (existing) {
+          if (existing && !isNaN(balance)) {
             accountBalances.set(accountNumber, { ...existing, balance });
           }
         }
@@ -38,9 +42,11 @@ export class SieParser {
         const parts = line.split(/\s+/);
         if (parts.length >= 4) {
           const accountNumber = parts[2];
-          const balance = parseFloat(parts[3]);
+          // Handle Swedish decimal format (comma instead of dot)
+          const balanceStr = parts[3].replace(',', '.');
+          const balance = parseFloat(balanceStr);
           const existing = accountBalances.get(accountNumber);
-          if (existing) {
+          if (existing && !isNaN(balance)) {
             accountBalances.set(accountNumber, { ...existing, balance });
           }
         }
@@ -49,9 +55,11 @@ export class SieParser {
         const parts = line.split(/\s+/);
         if (parts.length >= 4) {
           const accountNumber = parts[2];
-          const balance = parseFloat(parts[3]);
+          // Handle Swedish decimal format (comma instead of dot)
+          const balanceStr = parts[3].replace(',', '.');
+          const balance = parseFloat(balanceStr);
           const existing = accountBalances.get(accountNumber);
-          if (existing) {
+          if (existing && !isNaN(balance)) {
             accountBalances.set(accountNumber, { ...existing, balance });
           }
         }
