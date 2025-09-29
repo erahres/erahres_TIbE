@@ -67,9 +67,8 @@ export default function SieImportPage() {
 
   const reparseMutation = useMutation({
     mutationFn: async () => {
-      return await apiRequest('/api/sie-reparse', {
-        method: 'POST',
-      });
+      const response = await apiRequest('POST', '/api/sie-reparse');
+      return await response.json();
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['/api/sie-file'] });
