@@ -307,38 +307,64 @@ export async function registerRoutes(app: Express): Promise<Server> {
         buffer = buffer.slice(3);
       }
       
-      try {
-        // First try UTF-8
-        content = buffer.toString('utf-8');
-        // Validate UTF-8 by round-trip test
-        if (Buffer.from(content, 'utf-8').equals(buffer)) {
-          console.log('File is valid UTF-8');
-        } else {
-          throw new Error('Invalid UTF-8');
-        }
-      } catch (error) {
-        console.log('Converting from legacy encoding to UTF-8');
-        // Try common Swedish encodings and convert to UTF-8
-        const encodings = ['cp1252', 'iso-8859-1', 'cp850'];
-        let converted = false;
-        
-        for (const encoding of encodings) {
-          try {
-            if (iconv.encodingExists(encoding)) {
-              content = iconv.decode(buffer, encoding);
-              console.log(`Successfully converted from ${encoding} to UTF-8`);
-              converted = true;
-              break;
-            }
-          } catch (e) {
-            continue;
+      // Detect encoding from SIE file format declaration
+      const rawContent = buffer.toString('ascii');
+      const formatMatch = rawContent.match(/#FORMAT\s+(\w+)/);
+      const declaredFormat = formatMatch ? formatMatch[1].toUpperCase() : null;
+      
+      console.log('SIE file declared format:', declaredFormat || 'none');
+      
+      // Map SIE FORMAT to encoding
+      let encoding: string | null = null;
+      if (declaredFormat === 'PC8') {
+        encoding = 'cp850'; // IBM PC Code Page 850 (Nordic)
+      } else if (declaredFormat === 'PC7') {
+        encoding = 'cp437'; // IBM PC Code Page 437
+      } else if (declaredFormat === 'MAC') {
+        encoding = 'macintosh';
+      }
+      
+      if (encoding && iconv.encodingExists(encoding)) {
+        console.log(`Converting from ${encoding} (SIE format: ${declaredFormat}) to UTF-8`);
+        content = iconv.decode(buffer, encoding);
+      } else {
+        // Try auto-detection
+        try {
+          // First try UTF-8
+          content = buffer.toString('utf-8');
+          // Validate UTF-8 by checking for replacement characters
+          if (content.includes('�')) {
+            throw new Error('Contains replacement characters, not valid UTF-8');
           }
-        }
-        
-        if (!converted) {
-          return res.status(400).json({ 
-            message: "File must be SIE4 format in UTF-8 encoding (or convertible to UTF-8)" 
-          });
+          console.log('File is valid UTF-8');
+        } catch (error) {
+          console.log('Auto-detecting encoding from common Swedish formats');
+          // Try common Swedish encodings
+          const encodings = ['cp850', 'cp1252', 'iso-8859-1'];
+          let converted = false;
+          
+          for (const enc of encodings) {
+            try {
+              if (iconv.encodingExists(enc)) {
+                const decoded = iconv.decode(buffer, enc);
+                // Check if result looks reasonable (no control characters except newlines/tabs)
+                if (!/[\x00-\x08\x0B-\x0C\x0E-\x1F]/.test(decoded)) {
+                  content = decoded;
+                  console.log(`Successfully auto-detected and converted from ${enc} to UTF-8`);
+                  converted = true;
+                  break;
+                }
+              }
+            } catch (e) {
+              continue;
+            }
+          }
+          
+          if (!converted) {
+            return res.status(400).json({ 
+              message: "Kunde inte bestämma filens teckenkodning. Säkerställ att filen är i UTF-8, CP850 eller CP1252 format." 
+            });
+          }
         }
       }
       
