@@ -469,9 +469,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       });
 
+      // Normalize amounts and validate XOR (either debit OR credit, not both)
+      const normalizedItems = validatedItems.map(item => {
+        const debit = parseFloat((item.debit || "0").replace(",", "."));
+        const credit = parseFloat((item.credit || "0").replace(",", "."));
+        
+        // Validate XOR: exactly one of debit OR credit must be > 0
+        if ((debit > 0 && credit > 0) || (debit === 0 && credit === 0)) {
+          throw new Error(`Invalid entry for account ${item.accountNumber}: Either debit OR credit must be > 0 (not both, not neither)`);
+        }
+        
+        return {
+          ...item,
+          debit: debit.toFixed(2),
+          credit: credit.toFixed(2)
+        };
+      });
+
       // Check that debits and credits balance
-      const totalDebit = validatedItems.reduce((sum, item) => sum + parseFloat(item.debit || "0"), 0);
-      const totalCredit = validatedItems.reduce((sum, item) => sum + parseFloat(item.credit || "0"), 0);
+      const totalDebit = normalizedItems.reduce((sum, item) => sum + parseFloat(item.debit), 0);
+      const totalCredit = normalizedItems.reduce((sum, item) => sum + parseFloat(item.credit), 0);
       const tolerance = 0.01; // Allow small rounding differences
       
       if (Math.abs(totalDebit - totalCredit) > tolerance) {
@@ -480,7 +497,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const entries = await storage.createBatchAdjustmentEntries(project.id, validatedItems);
+      const entries = await storage.createBatchAdjustmentEntries(project.id, normalizedItems);
       const updatedOverview = await storage.getAccountsOverview(project.id);
       
       res.json({ entries, overview: updatedOverview });

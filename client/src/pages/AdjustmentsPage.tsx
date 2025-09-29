@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -26,15 +26,16 @@ const adjustmentRowSchema = z.object({
 }, {
   message: "Debet och kredit måste vara ≥ 0"
 }).refine(data => {
-  const debit = parseFloat(data.debit || "0");
-  const credit = parseFloat(data.credit || "0");
+  const debit = parseFloat((data.debit || "0").replace(",", "."));
+  const credit = parseFloat((data.credit || "0").replace(",", "."));
   // Only validate if description is provided
   if (data.description && data.description.trim()) {
-    return debit > 0 || credit > 0;
+    // XOR validation: exactly one of debit OR credit must be > 0, not both
+    return (debit > 0 && credit === 0) || (credit > 0 && debit === 0);
   }
   return true;
 }, {
-  message: "Om beskrivning anges måste debet eller kredit vara > 0"
+  message: "Antingen debet ELLER kredit måste vara > 0 (inte båda)"
 });
 
 const batchAdjustmentSchema = z.object({
@@ -42,13 +43,13 @@ const batchAdjustmentSchema = z.object({
 }).refine(data => {
   const filledRows = data.adjustments.filter(row => 
     row.description && row.description.trim() && 
-    (parseFloat(row.debit || "0") > 0 || parseFloat(row.credit || "0") > 0)
+    (parseFloat((row.debit || "0").replace(",", ".")) > 0 || parseFloat((row.credit || "0").replace(",", ".")) > 0)
   );
   
   if (filledRows.length === 0) return true; // No adjustments is valid
   
-  const totalDebit = filledRows.reduce((sum, row) => sum + parseFloat(row.debit || "0"), 0);
-  const totalCredit = filledRows.reduce((sum, row) => sum + parseFloat(row.credit || "0"), 0);
+  const totalDebit = filledRows.reduce((sum, row) => sum + parseFloat((row.debit || "0").replace(",", ".")), 0);
+  const totalCredit = filledRows.reduce((sum, row) => sum + parseFloat((row.credit || "0").replace(",", ".")), 0);
   return Math.abs(totalDebit - totalCredit) < 0.01;
 }, {
   message: "Totalt debet måste vara lika med totalt kredit",
@@ -105,25 +106,31 @@ export default function AdjustmentsPage() {
     name: "adjustments"
   });
 
-  // Update fields when filtered accounts change
-  useMemo(() => {
+  // Update fields when filtered accounts change (using useEffect, not useMemo)
+  useEffect(() => {
     if (filteredAccounts.length > 0) {
-      replace(filteredAccounts.map(account => ({
-        accountNumber: account.accountNumber,
-        description: "",
-        debit: "0",
-        credit: "0",
-      })));
+      form.reset({
+        adjustments: filteredAccounts.map(account => ({
+          accountNumber: account.accountNumber,
+          description: "",
+          debit: "0",
+          credit: "0",
+        }))
+      });
     }
-  }, [filteredAccounts, replace]);
+  }, [filteredAccounts, form]);
 
   const saveBatchAdjustmentMutation = useMutation({
     mutationFn: async (data: BatchAdjustmentFormData) => {
       // Filter out empty rows (no description or amounts)
       const validItems = data.adjustments.filter(adj => 
         adj.description && adj.description.trim() && 
-        (parseFloat(adj.debit || "0") > 0 || parseFloat(adj.credit || "0") > 0)
-      );
+        (normalizeAmount(adj.debit || "0") > 0 || normalizeAmount(adj.credit || "0") > 0)
+      ).map(adj => ({
+        ...adj,
+        debit: normalizeAmount(adj.debit || "0").toFixed(2),
+        credit: normalizeAmount(adj.credit || "0").toFixed(2)
+      }));
 
       if (validItems.length === 0) {
         throw new Error("Inga justeringar att spara");
@@ -181,24 +188,29 @@ export default function AdjustmentsPage() {
   // Watch form values for live calculations
   const watchedAdjustments = form.watch("adjustments");
   
+  // Helper function to normalize Swedish decimal commas
+  const normalizeAmount = (value: string): number => {
+    return parseFloat(value.replace(",", ".") || "0");
+  };
+
   const { totalDebit, totalCredit, pendingCount } = useMemo(() => {
     const debit = watchedAdjustments.reduce((sum, adj) => {
       if (adj.description && adj.description.trim()) {
-        return sum + parseFloat(adj.debit || "0");
+        return sum + normalizeAmount(adj.debit || "0");
       }
       return sum;
     }, 0);
     
     const credit = watchedAdjustments.reduce((sum, adj) => {
       if (adj.description && adj.description.trim()) {
-        return sum + parseFloat(adj.credit || "0");
+        return sum + normalizeAmount(adj.credit || "0");
       }
       return sum;
     }, 0);
     
     const count = watchedAdjustments.filter(adj => 
       adj.description && adj.description.trim() && 
-      (parseFloat(adj.debit || "0") > 0 || parseFloat(adj.credit || "0") > 0)
+      (normalizeAmount(adj.debit || "0") > 0 || normalizeAmount(adj.credit || "0") > 0)
     ).length;
     
     return { totalDebit: debit, totalCredit: credit, pendingCount: count };
@@ -352,8 +364,8 @@ export default function AdjustmentsPage() {
                     const account = filteredAccounts[index];
                     if (!account) return null;
                     
-                    const currentDebit = parseFloat(form.watch(`adjustments.${index}.debit`) || "0");
-                    const currentCredit = parseFloat(form.watch(`adjustments.${index}.credit`) || "0");
+                    const currentDebit = normalizeAmount(form.watch(`adjustments.${index}.debit`) || "0");
+                    const currentCredit = normalizeAmount(form.watch(`adjustments.${index}.credit`) || "0");
                     const projectedBalance = account.finalBalance + currentDebit - currentCredit;
                     
                     return (
