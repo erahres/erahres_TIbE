@@ -79,13 +79,13 @@ export default function AuthPage() {
             <div className="flex items-center space-x-3">
               <TreePine className="h-10 w-10 text-green-600" />
               <h1 className="text-3xl font-bold text-green-800 dark:text-green-200">
-                Skogsfastighet Deklaration
+                IbE Deklaration Enskild Näringsidkare
               </h1>
             </div>
             
             <div className="space-y-4 text-lg text-gray-700 dark:text-gray-300">
               <p className="text-xl font-semibold text-green-700 dark:text-green-300">
-                Automatisera dina skattedeklarationer för gemensamt ägda skogsfastigheter
+                Automatisera skattedeklarationer för gemensam näringsverksamhet
               </p>
               
               <div className="space-y-3">
@@ -99,7 +99,7 @@ export default function AuthPage() {
                 </div>
                 <div className="flex items-start space-x-3">
                   <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
-                  <p>Generera NE-bilagor för varje delägare</p>
+                  <p>Generera NE-bilagor för varje enskild näringsidkare</p>
                 </div>
                 <div className="flex items-start space-x-3">
                   <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>

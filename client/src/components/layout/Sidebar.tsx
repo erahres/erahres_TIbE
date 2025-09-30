@@ -20,6 +20,10 @@ export default function Sidebar() {
 
   return (
     <aside className="w-64 bg-card border-r border-border">
+      <div className="p-4 border-b border-border">
+        <h1 className="text-lg font-bold text-foreground">IbE Deklaration</h1>
+        <p className="text-xs text-muted-foreground">Enskild Näringsidkare</p>
+      </div>
       <nav className="p-4 space-y-2">
         <div className="mb-6">
           <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
