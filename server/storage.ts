@@ -120,6 +120,20 @@ export class DatabaseStorage implements IStorage {
         });
       }
 
+      // Check if we have tax rates for 2025, if not initialize defaults
+      const existing2025Rates = await db.select().from(taxRates)
+        .where(and(eq(taxRates.taxYear, 2025), eq(taxRates.isActive, true)))
+        .limit(1);
+      
+      if (existing2025Rates.length === 0) {
+        await db.insert(taxRates).values({
+          taxYear: 2025,
+          stateLoanRate: "1.25",
+          selfEmploymentTaxRate: "28.97",
+          isActive: true,
+        });
+      }
+
       this.initialized = true;
     } catch (error) {
       console.warn("Failed to initialize defaults:", error);
@@ -169,7 +183,7 @@ export class DatabaseStorage implements IStorage {
     
     if (!project) {
       // Create default project if none exists for user
-      return this.createProject({ userId, name: "Skogsfastighet", taxYear: 2024 });
+      return this.createProject({ userId, name: "Skogsfastighet", taxYear: 2025 });
     }
     
     return project;

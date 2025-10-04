@@ -21,14 +21,14 @@ interface Project {
 }
 
 export default function AppHeader() {
-  const [selectedYear, setSelectedYear] = useState("2024");
+  const [selectedYear, setSelectedYear] = useState("2025");
   const { user, logoutMutation } = useAuth();
   
   const { data: project } = useQuery<Project>({
     queryKey: ['/api/project'],
   });
 
-  const years = ["2024", "2023", "2022"];
+  const years = ["2025", "2024", "2023"];
 
   const handleLogout = () => {
     logoutMutation.mutate();
