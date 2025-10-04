@@ -216,8 +216,36 @@ export class DatabaseStorage implements IStorage {
       throw new Error("Co-owner not found or access denied");
     }
 
+    // If updating ownershipYears, merge with existing data and validate
+    const updateData = { ...coOwner };
+    if ('ownershipYears' in coOwner) {
+      // Reject null or undefined values - preserve existing data
+      if (coOwner.ownershipYears === null || coOwner.ownershipYears === undefined) {
+        delete updateData.ownershipYears;
+      }
+      // Validate and merge if valid object with values
+      else if (typeof coOwner.ownershipYears === 'object' && !Array.isArray(coOwner.ownershipYears) && Object.keys(coOwner.ownershipYears).length > 0) {
+        // Secondary validation: ensure all values are finite numbers 0-100
+        for (const [year, value] of Object.entries(coOwner.ownershipYears)) {
+          if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+            throw new Error(`Invalid ownership value for ${year}: ${value}. Must be a finite number between 0 and 100.`);
+          }
+        }
+        
+        const currentOwnershipYears = existingCoOwner[0].co_owners.ownershipYears as Record<string, number>;
+        updateData.ownershipYears = {
+          ...currentOwnershipYears,
+          ...coOwner.ownershipYears
+        };
+      }
+      // If empty object is sent, preserve existing data
+      else {
+        delete updateData.ownershipYears;
+      }
+    }
+
     const [updated] = await db.update(coOwners)
-      .set(coOwner)
+      .set(updateData)
       .where(eq(coOwners.id, id))
       .returning();
     

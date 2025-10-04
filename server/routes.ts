@@ -118,11 +118,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { id } = req.params;
       
       // Validate ownershipYears if being updated
-      if (req.body.ownershipYears) {
-        const ownershipYears = req.body.ownershipYears as Record<string, number>;
+      // Note: Frontend always sends the complete ownershipYears object (all years)
+      // Check if ownershipYears key exists in request (even if null/undefined)
+      if ('ownershipYears' in req.body) {
+        // Reject null or undefined values
+        if (req.body.ownershipYears === null || req.body.ownershipYears === undefined) {
+          return res.status(400).json({ 
+            message: "ownershipYears cannot be null or undefined. Omit the field or provide a valid object." 
+          });
+        }
         
-        // Validate individual values are within 0-100 range
-        for (const [year, value] of Object.entries(ownershipYears)) {
+        // Reject non-object values
+        if (typeof req.body.ownershipYears !== 'object' || Array.isArray(req.body.ownershipYears)) {
+          return res.status(400).json({ 
+            message: "ownershipYears must be an object with year keys and percentage values." 
+          });
+        }
+        const partialOwnershipYears = req.body.ownershipYears as Record<string, number>;
+        
+        // Skip validation if empty object (no actual changes)
+        if (Object.keys(partialOwnershipYears).length === 0) {
+          // Empty object means no changes, skip to update
+          const coOwner = await storage.updateCoOwner(req.user!.id, id, req.body);
+          return res.json(coOwner);
+        }
+        
+        // Validate individual values are numeric and within 0-100 range
+        for (const [year, value] of Object.entries(partialOwnershipYears)) {
+          // Ensure value is a finite number (rejects NaN, Infinity, -Infinity, and non-numbers)
+          if (typeof value !== 'number' || !Number.isFinite(value)) {
+            return res.status(400).json({ 
+              message: `Invalid ownership value for ${year}: ${value}. Must be a finite number.` 
+            });
+          }
+          
+          // Ensure value is within valid range
           if (value < 0 || value > 100) {
             return res.status(400).json({ 
               message: `Invalid ownership value for ${year}: ${value}%. Must be between 0 and 100.` 
@@ -130,9 +160,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
         
-        // Validate that totals don't exceed 100% (but allow under-allocation)
-        // This prevents data corruption while allowing incremental edits
-        // Users must decrease before increasing (e.g., 50→40 then 50→60 to go from 50/50 to 40/60)
+        // Get current owner to merge ownership years
         const project = await storage.getCurrentProject(req.user!.id);
         if (!project) {
           return res.status(404).json({ message: "No project found" });
@@ -145,11 +173,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(404).json({ message: "Co-owner not found" });
         }
         
-        // Check all affected years
-        const allYears = new Set([
-          ...Object.keys(ownershipYears),
-          ...Object.keys(ownerToUpdate.ownershipYears as Record<string, number>)
-        ]);
+        // Merge partial update with existing ownership years for validation
+        const currentOwnershipYears = ownerToUpdate.ownershipYears as Record<string, number>;
+        const mergedOwnershipYears = {
+          ...currentOwnershipYears,
+          ...partialOwnershipYears
+        };
+        
+        // Validate that totals don't exceed 100% (but allow under-allocation)
+        // Check all years in the merged data
+        const allYears = new Set(Object.keys(mergedOwnershipYears));
         
         for (const year of allYears) {
           const totalWithoutThisOwner = allOwners
@@ -159,7 +192,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               return sum + (years[year] || 0);
             }, 0);
           
-          const newValue = ownershipYears[year] || 0;
+          const newValue = mergedOwnershipYears[year] || 0;
           const newTotal = totalWithoutThisOwner + newValue;
           
           // Prevent over-allocation but allow under-allocation
