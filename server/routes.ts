@@ -794,10 +794,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         credit: parseFloat(adj.credit || '0')
       }));
 
+      // Extract ownership percentage for the current tax year
+      const coOwnersWithOwnership = coOwners.map(owner => {
+        const yearKey = project.taxYear.toString();
+        const ownershipYears = owner.ownershipYears as Record<string, number> || {};
+        const ownershipPercentage = ownershipYears[yearKey] || 0;
+        return {
+          ...owner,
+          ownershipPercentage: ownershipPercentage.toString()
+        };
+      });
+
       const results = TaxCalculator.distributeResults(
         accounts,
         adjustmentData,
-        coOwners,
+        coOwnersWithOwnership,
         parseFloat(taxRates.stateLoanRate),
         parseFloat(taxRates.selfEmploymentTaxRate)
       );
@@ -809,6 +820,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json(results);
     } catch (error) {
+      console.error("Processing error:", error);
       res.status(500).json({ message: "Failed to process data" });
     }
   });
