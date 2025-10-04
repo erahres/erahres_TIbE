@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import ProgressIndicator from "@/components/layout/ProgressIndicator";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import { formatPercent } from "@/lib/format";
 
 interface ProcessingResult {
   id: string;
@@ -364,7 +365,7 @@ export default function SruExportPage() {
                         <div>
                           <div className="font-medium text-foreground">{owner.name}</div>
                           <div className="text-sm text-muted-foreground">
-                            {owner.personalNumber} • {parseFloat(owner.ownershipPercentage).toFixed(1)}%
+                            {owner.personalNumber} • {formatPercent(parseFloat(owner.ownershipPercentage), 1)}
                           </div>
                         </div>
                       </div>

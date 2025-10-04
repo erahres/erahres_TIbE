@@ -13,6 +13,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { Search } from "lucide-react";
+import { formatNumber, parseSwedishNumber } from "@/lib/format";
 
 const adjustmentRowSchema = z.object({
   accountNumber: z.string(),
@@ -128,8 +129,8 @@ export default function AdjustmentsPage() {
         (normalizeAmount(adj.debit || "0") > 0 || normalizeAmount(adj.credit || "0") > 0)
       ).map(adj => ({
         ...adj,
-        debit: normalizeAmount(adj.debit || "0").toFixed(2),
-        credit: normalizeAmount(adj.credit || "0").toFixed(2)
+        debit: formatNumber(normalizeAmount(adj.debit || "0")),
+        credit: formatNumber(normalizeAmount(adj.credit || "0"))
       }));
 
       if (validItems.length === 0) {

@@ -10,6 +10,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import CsvUploadForm from "@/components/co-owners/CsvUploadForm";
 import ProgressIndicator from "@/components/layout/ProgressIndicator";
+import { formatPercent, parseSwedishNumber } from "@/lib/format";
 
 interface Project {
   id: string;
@@ -97,13 +98,15 @@ export default function CoOwnersPage() {
 
   const handleCellClick = (ownerId: string, year: string, currentValue: number | undefined) => {
     setEditingCell({ ownerId, year });
-    setEditValue(currentValue?.toString() || "");
+    // Format for editing with Swedish decimal separator
+    setEditValue(currentValue?.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || "");
   };
 
   const handleCellBlur = (owner: CoOwner) => {
     if (editingCell) {
-      const newValue = parseFloat(editValue);
-      if (!isNaN(newValue) && newValue >= 0 && newValue <= 100) {
+      // Parse Swedish number format (comma as decimal separator)
+      const newValue = parseSwedishNumber(editValue);
+      if (newValue !== null && newValue >= 0 && newValue <= 100) {
         const updatedYears = { ...owner.ownershipYears, [editingCell.year]: newValue };
         updateOwnershipMutation.mutate({ ownerId: owner.id, ownershipYears: updatedYears });
       }
@@ -197,7 +200,7 @@ export default function CoOwnersPage() {
                             <TableCell key={year} className="text-center">
                               {isEditing ? (
                                 <Input
-                                  type="number"
+                                  type="text"
                                   value={editValue}
                                   onChange={(e) => setEditValue(e.target.value)}
                                   onBlur={() => handleCellBlur(owner)}
@@ -205,11 +208,9 @@ export default function CoOwnersPage() {
                                     if (e.key === 'Enter') handleCellBlur(owner);
                                     if (e.key === 'Escape') setEditingCell(null);
                                   }}
-                                  className="w-20 text-center"
+                                  className="w-24 text-center"
                                   autoFocus
-                                  step="0.01"
-                                  min="0"
-                                  max="100"
+                                  placeholder="0,00"
                                   data-testid={`input-ownership-${owner.id}-${year}`}
                                 />
                               ) : (
@@ -219,7 +220,7 @@ export default function CoOwnersPage() {
                                   data-testid={`cell-ownership-${owner.id}-${year}`}
                                 >
                                   {value !== undefined ? (
-                                    <Badge variant="secondary">{value.toFixed(2)}%</Badge>
+                                    <Badge variant="secondary">{formatPercent(value)}</Badge>
                                   ) : (
                                     <span className="text-muted-foreground">-</span>
                                   )}
@@ -259,7 +260,7 @@ export default function CoOwnersPage() {
                               variant={isValid ? "default" : "destructive"}
                               data-testid={`badge-total-${year}`}
                             >
-                              {total.toFixed(2)}%
+                              {formatPercent(total)}
                             </Badge>
                           </TableCell>
                         );

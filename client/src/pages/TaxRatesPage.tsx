@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { formatPercent } from "@/lib/format";
 
 const taxRatesSchema = z.object({
   stateLoanRate: z.number().min(0, "Ränta kan inte vara negativ").max(50, "Ränta verkar för hög"),
@@ -269,7 +270,7 @@ export default function TaxRatesPage() {
                     </div>
                     <div className="text-right">
                       <div className="text-lg font-bold text-foreground" data-testid="text-current-slr">
-                        {parseFloat(taxRates.stateLoanRate).toFixed(2)}%
+                        {formatPercent(parseFloat(taxRates.stateLoanRate))}
                       </div>
                     </div>
                   </div>
@@ -281,7 +282,7 @@ export default function TaxRatesPage() {
                     </div>
                     <div className="text-right">
                       <div className="text-lg font-bold text-foreground" data-testid="text-current-self-employment">
-                        {parseFloat(taxRates.selfEmploymentTaxRate).toFixed(2)}%
+                        {formatPercent(parseFloat(taxRates.selfEmploymentTaxRate))}
                       </div>
                     </div>
                   </div>
