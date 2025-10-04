@@ -116,6 +116,61 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/co-owners/:id", requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
+      
+      // Validate ownershipYears if being updated
+      if (req.body.ownershipYears) {
+        const ownershipYears = req.body.ownershipYears as Record<string, number>;
+        
+        // Validate individual values are within 0-100 range
+        for (const [year, value] of Object.entries(ownershipYears)) {
+          if (value < 0 || value > 100) {
+            return res.status(400).json({ 
+              message: `Invalid ownership value for ${year}: ${value}%. Must be between 0 and 100.` 
+            });
+          }
+        }
+        
+        // Validate that totals don't exceed 100% (but allow under-allocation)
+        // This prevents data corruption while allowing incremental edits
+        // Users must decrease before increasing (e.g., 50→40 then 50→60 to go from 50/50 to 40/60)
+        const project = await storage.getCurrentProject(req.user!.id);
+        if (!project) {
+          return res.status(404).json({ message: "No project found" });
+        }
+        
+        const allOwners = await storage.getCoOwners(project.id);
+        const ownerToUpdate = allOwners.find(o => o.id === id);
+        
+        if (!ownerToUpdate) {
+          return res.status(404).json({ message: "Co-owner not found" });
+        }
+        
+        // Check all affected years
+        const allYears = new Set([
+          ...Object.keys(ownershipYears),
+          ...Object.keys(ownerToUpdate.ownershipYears as Record<string, number>)
+        ]);
+        
+        for (const year of allYears) {
+          const totalWithoutThisOwner = allOwners
+            .filter(o => o.id !== id)
+            .reduce((sum, owner) => {
+              const years = owner.ownershipYears as Record<string, number>;
+              return sum + (years[year] || 0);
+            }, 0);
+          
+          const newValue = ownershipYears[year] || 0;
+          const newTotal = totalWithoutThisOwner + newValue;
+          
+          // Prevent over-allocation but allow under-allocation
+          if (newTotal > 100.01) {
+            return res.status(400).json({ 
+              message: `Total ownership for ${year} would be ${newTotal.toFixed(2)}%. Cannot exceed 100%. Tip: Decrease other owners first, then increase this one.` 
+            });
+          }
+        }
+      }
+      
       const coOwner = await storage.updateCoOwner(req.user!.id, id, req.body);
       res.json(coOwner);
     } catch (error) {
