@@ -263,7 +263,7 @@ export default function CsvUploadForm() {
             <strong>Filformat:</strong> Kolumner: namn, personnummer, 2025, 2024, 2023, ...<br />
             <span className="text-sm">
               • Personnummer: 10 eller 12 siffror (bindestreck läggs till automatiskt)<br />
-              • Årkolumner: Ägarandel per år i procent (t.ex. 45,5 eller 45.5)<br />
+              • Årkolumner: Ägarandel i procent - både "2,08%" och "2,08" fungerar<br />
               • Fungerar med både CSV och Excel (.xlsx, .xls)
             </span>
           </AlertDescription>
