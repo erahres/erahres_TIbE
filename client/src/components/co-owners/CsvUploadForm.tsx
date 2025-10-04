@@ -158,7 +158,16 @@ export default function CsvUploadForm() {
   };
 
   const downloadTemplate = () => {
-    const csvContent = "namn,personnummer,ägarandel\nAnna Andersson,19901215-1234,45.5\nPer Persson,19850320-5678,54.5";
+    // Generate template with 7 years (current year and 6 previous)
+    const currentYear = new Date().getFullYear();
+    const years = Array.from({ length: 7 }, (_, i) => currentYear - i);
+    const headers = ['namn', 'personnummer', ...years.map(y => y.toString())];
+    
+    // Example rows
+    const row1 = ['Anna Andersson', '19901215-1234', ...years.map((_, i) => i === 0 ? '45.5' : (i <= 2 ? '45.0' : ''))];
+    const row2 = ['Per Persson', '19850320-5678', ...years.map((_, i) => i === 0 ? '54.5' : (i <= 2 ? '55.0' : ''))];
+    
+    const csvContent = [headers.join(','), row1.join(','), row2.join(',')].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -244,8 +253,12 @@ export default function CsvUploadForm() {
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            <strong>CSV-format:</strong> namn,personnummer,ägarandel<br />
-            Personnummer: YYYYMMDD-XXXX, Ägarandel: decimal (t.ex. 45.5)
+            <strong>CSV-format:</strong> namn,personnummer,2024,2023,2022,...<br />
+            <span className="text-sm">
+              • Personnummer: YYYYMMDD-XXXX<br />
+              • Årkolumner: Ägarandel per år som decimal (t.ex. 45.5)<br />
+              • Bakåtkompatibelt: Du kan också använda en "ägarandel"-kolumn för enbart aktuellt år
+            </span>
           </AlertDescription>
         </Alert>
 
