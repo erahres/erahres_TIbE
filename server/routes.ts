@@ -84,15 +84,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         projectId: project.id
       });
 
-      // Check if total ownership would exceed 100%
+      // Check if total ownership would exceed 100% for each year
       const existingOwners = await storage.getCoOwners(project.id);
-      const currentTotal = existingOwners.reduce((sum, owner) => sum + parseFloat(owner.ownershipPercentage), 0);
-      const newTotal = currentTotal + validated.ownershipPercentage;
+      const years = Object.keys(validated.ownershipYears);
+      
+      for (const year of years) {
+        const currentTotal = existingOwners.reduce((sum, owner) => {
+          const ownerYears = owner.ownershipYears as Record<string, number>;
+          return sum + (ownerYears[year] || 0);
+        }, 0);
+        const newTotal = currentTotal + validated.ownershipYears[year];
 
-      if (newTotal > 100) {
-        return res.status(400).json({ 
-          message: `Total ownership would exceed 100% (currently ${currentTotal}%, adding ${validated.ownershipPercentage}%)` 
-        });
+        if (newTotal > 100) {
+          return res.status(400).json({ 
+            message: `Total ownership for ${year} would exceed 100% (currently ${currentTotal.toFixed(2)}%, adding ${validated.ownershipYears[year]}%)` 
+          });
+        }
       }
 
       const coOwner = await storage.createCoOwner(validated);
@@ -174,30 +181,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Expected headers: namn, personnummer, ägarandel
-      const requiredHeaders = ['namn', 'personnummer', 'ägarandel'];
+      // Expected headers: namn, personnummer, and year columns (2024, 2023, etc.)
       const csvHeaders = Object.keys(records[0]);
-      const missingHeaders = requiredHeaders.filter(header => 
-        !csvHeaders.some(csvHeader => 
-          csvHeader.toLowerCase().includes(header.toLowerCase())
-        )
-      );
-
-      if (missingHeaders.length > 0) {
+      const nameCol = csvHeaders.find(h => h.toLowerCase().includes('namn'));
+      const personalNumberCol = csvHeaders.find(h => h.toLowerCase().includes('personnummer'));
+      
+      // Check for required basic columns
+      if (!nameCol || !personalNumberCol) {
         return res.status(400).json({
           success: false,
-          message: `Missing required columns: ${missingHeaders.join(', ')}`
+          message: `Missing required columns: namn and personnummer are required`
         });
       }
 
-      // Find the actual column names (case-insensitive)
-      const nameCol = csvHeaders.find(h => h.toLowerCase().includes('namn'));
-      const personalNumberCol = csvHeaders.find(h => h.toLowerCase().includes('personnummer'));
-      const ownershipCol = csvHeaders.find(h => h.toLowerCase().includes('ägarandel'));
+      // Find year columns (numeric columns like "2024", "2023", etc.)
+      const yearColumns = csvHeaders.filter(h => /^\d{4}$/.test(h.trim()));
+      
+      // Backward compatibility: check for single "ägarandel" column
+      const legacyOwnershipCol = csvHeaders.find(h => h.toLowerCase().includes('ägarandel'));
+      
+      if (yearColumns.length === 0 && !legacyOwnershipCol) {
+        return res.status(400).json({
+          success: false,
+          message: `No ownership data found. Include either year columns (2024, 2023, etc.) or "ägarandel" column`
+        });
+      }
 
       const errors: string[] = [];
       const validCoOwners: any[] = [];
-      let totalOwnership = 0;
+      const ownershipTotalsByYear: Record<string, number> = {};
 
       // Validate each record
       for (let i = 0; i < records.length; i++) {
@@ -206,7 +218,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         const name = row[nameCol!]?.trim();
         const personalNumber = row[personalNumberCol!]?.trim();
-        const ownershipStr = row[ownershipCol!]?.toString().trim();
 
         // Validate name
         if (!name) {
@@ -220,35 +231,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
           continue;
         }
 
-        // Validate ownership percentage
-        const ownership = parseFloat(ownershipStr?.replace(',', '.') || '0');
-        if (isNaN(ownership) || ownership <= 0 || ownership > 100) {
-          errors.push(`Row ${rowNum}: Invalid ownership percentage. Must be between 0.01 and 100`);
+        // Parse ownership years
+        const ownershipYears: Record<string, number> = {};
+        
+        if (yearColumns.length > 0) {
+          // Multi-year format
+          for (const yearCol of yearColumns) {
+            const ownershipStr = row[yearCol]?.toString().trim();
+            if (ownershipStr && ownershipStr !== '') {
+              const ownership = parseFloat(ownershipStr.replace(',', '.'));
+              if (isNaN(ownership) || ownership <= 0 || ownership > 100) {
+                errors.push(`Row ${rowNum}, Year ${yearCol}: Invalid ownership percentage. Must be between 0.01 and 100`);
+                continue;
+              }
+              ownershipYears[yearCol] = ownership;
+              ownershipTotalsByYear[yearCol] = (ownershipTotalsByYear[yearCol] || 0) + ownership;
+            }
+          }
+        } else if (legacyOwnershipCol) {
+          // Legacy single-year format - use project's tax year
+          const ownershipStr = row[legacyOwnershipCol]?.toString().trim();
+          const ownership = parseFloat(ownershipStr?.replace(',', '.') || '0');
+          if (isNaN(ownership) || ownership <= 0 || ownership > 100) {
+            errors.push(`Row ${rowNum}: Invalid ownership percentage. Must be between 0.01 and 100`);
+            continue;
+          }
+          const yearKey = project.taxYear.toString();
+          ownershipYears[yearKey] = ownership;
+          ownershipTotalsByYear[yearKey] = (ownershipTotalsByYear[yearKey] || 0) + ownership;
+        }
+
+        if (Object.keys(ownershipYears).length === 0) {
+          errors.push(`Row ${rowNum}: No ownership data found`);
           continue;
         }
 
-        totalOwnership += ownership;
         validCoOwners.push({
           name,
           personalNumber,
-          ownershipPercentage: ownership,
+          ownershipYears,
           projectId: project.id
         });
       }
 
-      // Check if total ownership exceeds 100%
-      if (totalOwnership > 100) {
-        errors.push(`Total ownership (${totalOwnership.toFixed(2)}%) exceeds 100%`);
+      // Check if total ownership exceeds 100% for any year
+      for (const [year, total] of Object.entries(ownershipTotalsByYear)) {
+        if (total > 100) {
+          errors.push(`Total ownership for ${year} (${total.toFixed(2)}%) exceeds 100%`);
+        }
       }
 
       // Check for ownership conflicts with existing co-owners
       const existingOwners = await storage.getCoOwners(project.id);
-      const existingTotal = existingOwners.reduce((sum, owner) => 
-        sum + parseFloat(owner.ownershipPercentage), 0
-      );
-      
-      if (existingTotal + totalOwnership > 100) {
-        errors.push(`Combined ownership with existing co-owners (${(existingTotal + totalOwnership).toFixed(2)}%) would exceed 100%`);
+      for (const [year, newTotal] of Object.entries(ownershipTotalsByYear)) {
+        const existingTotal = existingOwners.reduce((sum, owner) => {
+          const ownerYears = owner.ownershipYears as Record<string, number>;
+          return sum + (ownerYears[year] || 0);
+        }, 0);
+        
+        if (existingTotal + newTotal > 100) {
+          errors.push(`Combined ownership with existing co-owners for ${year} (${(existingTotal + newTotal).toFixed(2)}%) would exceed 100%`);
+        }
       }
 
       if (errors.length > 0) {
