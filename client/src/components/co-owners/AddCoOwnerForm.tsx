@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 
 const coOwnerFormSchema = z.object({
   name: z.string().min(1, "Namn krävs"),
-  personalNumber: z.string().regex(/^\d{8}-\d{4}$/, "Format: YYYYMMDD-XXXX"),
+  personalNumber: z.string().regex(/^\d{6,8}-\d{4}$/, "Format: YYYYMMDD-XXXX (Svenskt) eller XXXXXX-XXXX (Internationellt)"),
   ownershipPercentage: z.number().min(0.01, "Minst 0.01%").max(100, "Max 100%"),
 });
 

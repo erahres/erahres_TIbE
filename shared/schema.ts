@@ -93,7 +93,7 @@ export const insertCoOwnerSchema = createInsertSchema(coOwners).omit({
   createdAt: true,
 }).extend({
   ownershipYears: z.record(z.string(), z.number().min(0).max(100)),
-  personalNumber: z.string().regex(/^\d{8}-\d{4}$/, "Format must be YYYYMMDD-XXXX"),
+  personalNumber: z.string().regex(/^\d{6,8}-\d{4}$/, "Format: YYYYMMDD-XXXX (Swedish) or XXXXXX-XXXX (International)"),
 });
 
 export const insertSieFileSchema = createInsertSchema(sieFiles).omit({

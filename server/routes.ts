@@ -313,9 +313,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           continue;
         }
 
-        // Validate personal number format (YYYYMMDD-XXXX)
-        if (!personalNumber || !/^\d{8}-\d{4}$/.test(personalNumber)) {
-          errors.push(`Row ${rowNum}: Invalid personal number format. Use YYYYMMDD-XXXX`);
+        // Validate personal number format (YYYYMMDD-XXXX or XXXXXX-XXXX for international)
+        if (!personalNumber || !/^\d{6,8}-\d{4}$/.test(personalNumber)) {
+          errors.push(`Row ${rowNum}: Invalid personal number format. Use YYYYMMDD-XXXX (Swedish) or XXXXXX-XXXX (International)`);
           continue;
         }
 
