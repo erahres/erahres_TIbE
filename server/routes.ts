@@ -293,8 +293,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
+      // Debug: Log parsed data
+      console.log('Parsed records count:', records.length);
+      console.log('First record:', records[0]);
+      
       // Expected headers: namn, personnummer, and year columns (2024, 2023, etc.)
       const csvHeaders = Object.keys(records[0]);
+      console.log('Detected headers:', csvHeaders);
       const nameCol = csvHeaders.find(h => h.toLowerCase().includes('namn'));
       const personalNumberCol = csvHeaders.find(h => h.toLowerCase().includes('personnummer'));
       
