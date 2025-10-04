@@ -26,7 +26,7 @@ export const coOwners = pgTable("co_owners", {
   projectId: varchar("project_id").references(() => projects.id).notNull(),
   name: text("name").notNull(),
   personalNumber: text("personal_number").notNull(),
-  ownershipPercentage: decimal("ownership_percentage", { precision: 5, scale: 2 }).notNull(),
+  ownershipYears: jsonb("ownership_years").notNull(), // { "2024": 33.33, "2023": 30.00, ... }
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -92,7 +92,7 @@ export const insertCoOwnerSchema = createInsertSchema(coOwners).omit({
   id: true,
   createdAt: true,
 }).extend({
-  ownershipPercentage: z.number().min(0).max(100),
+  ownershipYears: z.record(z.string(), z.number().min(0).max(100)),
   personalNumber: z.string().regex(/^\d{8}-\d{4}$/, "Format must be YYYYMMDD-XXXX"),
 });
 
