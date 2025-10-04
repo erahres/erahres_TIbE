@@ -4,10 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import ProgressIndicator from "@/components/layout/ProgressIndicator";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import { formatCurrency } from "@/lib/format";
 
 interface ProcessingResult {
   id: string;
@@ -27,13 +29,23 @@ interface CoOwner {
   id: string;
   name: string;
   personalNumber: string;
-  ownershipPercentage: string;
+  ownershipYears: Record<string, number>;
+}
+
+interface Project {
+  id: string;
+  taxYear: number;
+  name: string;
 }
 
 export default function ProcessingPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  const { data: project } = useQuery<Project>({
+    queryKey: ['/api/project'],
+  });
 
   const { data: coOwners = [] } = useQuery<CoOwner[]>({
     queryKey: ['/api/co-owners'],
@@ -71,18 +83,13 @@ export default function ProcessingPage() {
     processMutation.mutate();
   };
 
-  const formatCurrency = (amount: string | number) => {
-    const value = typeof amount === 'string' ? parseFloat(amount) : amount;
-    return new Intl.NumberFormat('sv-SE', {
-      style: 'currency',
-      currency: 'SEK',
-      minimumFractionDigits: 0,
-    }).format(value);
-  };
-
-  const getCoOwnerName = (coOwnerId: string) => {
+  const getCoOwnerInfo = (coOwnerId: string) => {
     const coOwner = coOwners.find(co => co.id === coOwnerId);
-    return coOwner?.name || 'Okänd delägare';
+    if (!coOwner || !project) {
+      return { name: 'Okänd delägare', ownership: 0 };
+    }
+    const ownership = coOwner.ownershipYears[project.taxYear.toString()] || 0;
+    return { name: coOwner.name, ownership };
   };
 
   const progressSteps = [
@@ -154,106 +161,102 @@ export default function ProcessingPage() {
         </CardContent>
       </Card>
 
-      {/* Processing Results */}
+      {/* Processing Results - NE-bilaga Table */}
       {(hasResults || resultsLoading) && (
         <Card>
           <CardHeader>
-            <CardTitle>Bearbetningsresultat</CardTitle>
+            <CardTitle>NE-bilagor per delägare</CardTitle>
+            <p className="text-sm text-muted-foreground mt-1">
+              Alla fält från NE-bilagan uppställda för varje delägare
+            </p>
           </CardHeader>
           <CardContent>
             {resultsLoading ? (
               <div className="space-y-4">
                 {[1, 2, 3].map(i => (
-                  <div key={i} className="space-y-2">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="h-16 w-full" />
-                  </div>
+                  <Skeleton key={i} className="h-16 w-full" />
                 ))}
               </div>
             ) : (
-              <div className="space-y-6">
-                {results.map((result) => (
-                  <div 
-                    key={result.id} 
-                    className="p-4 border border-border rounded-lg"
-                    data-testid={`result-${result.coOwnerId}`}
-                  >
-                    <h4 className="font-medium text-foreground mb-3">
-                      {getCoOwnerName(result.coOwnerId)}
-                    </h4>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="font-semibold">Delägare<br/><span className="text-xs font-normal text-muted-foreground">(Ägarandel)</span></TableHead>
+                      <TableHead className="text-right font-semibold">Intäkter<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.1</span></TableHead>
+                      <TableHead className="text-right font-semibold">Kostnader<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.2</span></TableHead>
+                      <TableHead className="text-right font-semibold">Avskrivningar<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.3</span></TableHead>
+                      <TableHead className="text-right font-semibold bg-muted/30">Resultat<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.4</span></TableHead>
+                      <TableHead className="text-right font-semibold">Kapitalunderlag<br/><span className="text-xs font-normal text-muted-foreground">Fält 4.1</span></TableHead>
+                      <TableHead className="text-right font-semibold">Räntefördelning<br/><span className="text-xs font-normal text-muted-foreground">Fält 4.2</span></TableHead>
+                      <TableHead className="text-right font-semibold">Egenavgifter<br/><span className="text-xs font-normal text-muted-foreground">Schablonbelopp</span></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {results.map((result) => {
+                      const { name, ownership } = getCoOwnerInfo(result.coOwnerId);
+                      return (
+                        <TableRow key={result.id} data-testid={`result-${result.coOwnerId}`}>
+                          <TableCell className="font-medium">
+                            <div>
+                              <div>{name}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {ownership.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(result.neFormData.income)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(result.neFormData.expenses)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(result.neFormData.depreciation)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm font-semibold bg-muted/30">
+                            {formatCurrency(result.neFormData.result)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(result.capitalBase)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(result.interestAllocation)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm">
+                            {formatCurrency(result.selfEmploymentTaxDeduction)}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                     
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {/* NE Form Data */}
-                      <div className="space-y-2">
-                        <div className="text-sm font-medium text-muted-foreground">NE-bilaga</div>
-                        <div className="space-y-1 text-sm">
-                          <div className="flex justify-between">
-                            <span>Intäkter:</span>
-                            <span className="font-mono">{formatCurrency(result.neFormData.income)}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Kostnader:</span>
-                            <span className="font-mono">{formatCurrency(result.neFormData.expenses)}</span>
-                          </div>
-                          <div className="flex justify-between border-t pt-1 font-medium">
-                            <span>Resultat:</span>
-                            <span className="font-mono">{formatCurrency(result.neFormData.result)}</span>
-                          </div>
-                        </div>
-                      </div>
-                      
-                      {/* Capital & Interest */}
-                      <div className="space-y-2">
-                        <div className="text-sm font-medium text-muted-foreground">Kapital & Ränta</div>
-                        <div className="space-y-1 text-sm">
-                          <div className="flex justify-between">
-                            <span>Kapitalunderlag:</span>
-                            <span className="font-mono">{formatCurrency(result.capitalBase)}</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Räntefördelning:</span>
-                            <span className="font-mono">{formatCurrency(result.interestAllocation)}</span>
-                          </div>
-                        </div>
-                      </div>
-                      
-                      {/* Tax Deduction */}
-                      <div className="space-y-2">
-                        <div className="text-sm font-medium text-muted-foreground">Avdrag</div>
-                        <div className="space-y-1 text-sm">
-                          <div className="flex justify-between">
-                            <span>Egenavgifter:</span>
-                            <span className="font-mono">{formatCurrency(result.selfEmploymentTaxDeduction)}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                
-                {/* Summary */}
-                <div className="pt-4 border-t border-border">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-center">
-                    <div>
-                      <div className="text-2xl font-bold text-foreground">
+                    {/* Summary Row */}
+                    <TableRow className="font-semibold bg-muted/50">
+                      <TableCell>Totalt</TableCell>
+                      <TableCell className="text-right font-mono text-sm">
+                        {formatCurrency(results.reduce((sum, r) => sum + r.neFormData.income, 0))}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm">
+                        {formatCurrency(results.reduce((sum, r) => sum + r.neFormData.expenses, 0))}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm">
+                        {formatCurrency(results.reduce((sum, r) => sum + r.neFormData.depreciation, 0))}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm bg-muted">
                         {formatCurrency(results.reduce((sum, r) => sum + r.neFormData.result, 0))}
-                      </div>
-                      <div className="text-xs text-muted-foreground">Totalt resultat</div>
-                    </div>
-                    <div>
-                      <div className="text-2xl font-bold text-foreground">
-                        {formatCurrency(results.reduce((sum, r) => sum + parseFloat(r.capitalBase), 0))}
-                      </div>
-                      <div className="text-xs text-muted-foreground">Totalt kapitalunderlag</div>
-                    </div>
-                    <div>
-                      <div className="text-2xl font-bold text-foreground">
-                        {formatCurrency(results.reduce((sum, r) => sum + parseFloat(r.interestAllocation), 0))}
-                      </div>
-                      <div className="text-xs text-muted-foreground">Total räntefördelning</div>
-                    </div>
-                  </div>
-                </div>
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm">
+                        {formatCurrency(results.reduce((sum, r) => sum + Number(r.capitalBase), 0))}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm">
+                        {formatCurrency(results.reduce((sum, r) => sum + Number(r.interestAllocation), 0))}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm">
+                        {formatCurrency(results.reduce((sum, r) => sum + Number(r.selfEmploymentTaxDeduction), 0))}
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </CardContent>
