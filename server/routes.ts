@@ -362,26 +362,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Check if total ownership exceeds 100% for any year
-      for (const [year, total] of Object.entries(ownershipTotalsByYear)) {
-        if (total > 100) {
-          errors.push(`Total ownership for ${year} (${total.toFixed(2)}%) exceeds 100%`);
-        }
-      }
-
-      // Check for ownership conflicts with existing co-owners
-      const existingOwners = await storage.getCoOwners(project.id);
-      for (const [year, newTotal] of Object.entries(ownershipTotalsByYear)) {
-        const existingTotal = existingOwners.reduce((sum, owner) => {
-          const ownerYears = owner.ownershipYears as Record<string, number>;
-          return sum + (ownerYears[year] || 0);
-        }, 0);
-        
-        if (existingTotal + newTotal > 100) {
-          errors.push(`Combined ownership with existing co-owners for ${year} (${(existingTotal + newTotal).toFixed(2)}%) would exceed 100%`);
-        }
-      }
-
+      // Note: We allow totals > 100% to support incremental updates
+      
       if (errors.length > 0) {
         return res.status(400).json({
           success: false,
@@ -390,21 +372,58 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Import valid co-owners
+      // Get existing co-owners to merge/update
+      const existingOwners = await storage.getCoOwners(project.id);
+      const existingByPersonalNumber = new Map(
+        existingOwners.map(owner => [owner.personalNumber, owner])
+      );
+
+      // Import/update co-owners
       let importedCount = 0;
+      let updatedCount = 0;
+      
       for (const coOwnerData of validCoOwners) {
         try {
-          await storage.createCoOwner(coOwnerData);
-          importedCount++;
+          const existing = existingByPersonalNumber.get(coOwnerData.personalNumber);
+          
+          if (existing) {
+            // Update existing co-owner: merge ownership years
+            const mergedYears = { 
+              ...(existing.ownershipYears as Record<string, number>),
+              ...coOwnerData.ownershipYears 
+            };
+            
+            await storage.updateCoOwner(req.user!.id, existing.id, {
+              name: coOwnerData.name, // Update name in case it changed
+              ownershipYears: mergedYears
+            });
+            updatedCount++;
+          } else {
+            // Create new co-owner
+            await storage.createCoOwner(coOwnerData);
+            importedCount++;
+          }
         } catch (error) {
           errors.push(`Failed to import ${coOwnerData.name}: ${error instanceof Error ? error.message : 'Unknown error'}`);
         }
       }
 
+      const totalProcessed = importedCount + updatedCount;
+      let message = '';
+      if (importedCount > 0 && updatedCount > 0) {
+        message = `${importedCount} nya delägare skapade, ${updatedCount} befintliga uppdaterade`;
+      } else if (importedCount > 0) {
+        message = `${importedCount} nya delägare skapade`;
+      } else if (updatedCount > 0) {
+        message = `${updatedCount} delägare uppdaterade`;
+      } else {
+        message = 'Inga ändringar gjordes';
+      }
+
       res.json({
         success: true,
-        message: `Successfully imported ${importedCount} co-owners`,
-        imported: importedCount,
+        message,
+        imported: totalProcessed,
         errors: errors.length > 0 ? errors : undefined
       });
 
