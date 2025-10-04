@@ -42,7 +42,7 @@ export default function AppHeader() {
             <div className="flex items-center space-x-2">
               <TreePine className="h-6 w-6 text-green-600" />
               <h1 className="text-xl font-semibold text-foreground">
-                Skogsfastighet Deklaration
+                SIbE - NE Deklarationsbilagor
               </h1>
             </div>
           </div>
