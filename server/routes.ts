@@ -813,7 +813,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         parseFloat(taxRates.selfEmploymentTaxRate)
       );
 
-      // Save results
+      // Clear old results before saving new ones
+      await storage.clearProcessingResults(project.id);
+
+      // Save new results
       for (const result of results) {
         await storage.createProcessingResult(result);
       }

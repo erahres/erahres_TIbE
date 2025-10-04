@@ -55,6 +55,7 @@ export interface IStorage {
   // Processing Results
   createProcessingResult(result: Omit<ProcessingResult, 'id' | 'createdAt'>): Promise<ProcessingResult>;
   getProcessingResults(projectId: string): Promise<ProcessingResult[]>;
+  clearProcessingResults(projectId: string): Promise<void>;
 
   // SRU Mappings
   getSruMappings(): Promise<SruMapping[]>;
@@ -438,6 +439,11 @@ export class DatabaseStorage implements IStorage {
 
   async getProcessingResults(projectId: string): Promise<ProcessingResult[]> {
     return await db.select().from(processingResults)
+      .where(eq(processingResults.projectId, projectId));
+  }
+
+  async clearProcessingResults(projectId: string): Promise<void> {
+    await db.delete(processingResults)
       .where(eq(processingResults.projectId, projectId));
   }
 

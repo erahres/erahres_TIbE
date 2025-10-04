@@ -37,7 +37,7 @@ export class TaxCalculator {
   static distributeResults(
     accounts: Account[],
     adjustments: Array<{ accountNumber: string; debit: number; credit: number }>,
-    coOwners: CoOwner[],
+    coOwners: (CoOwner & { ownershipPercentage: string })[],
     stateLoanRate: number,
     selfEmploymentTaxRate: number
   ): ProcessingResult[] {
@@ -72,15 +72,13 @@ export class TaxCalculator {
       const selfEmploymentTaxDeduction = this.calculateSelfEmploymentTaxDeduction(totalResult, ownershipPercent, selfEmploymentTaxRate);
       
       results.push({
-        id: '',
         projectId: coOwner.projectId,
         coOwnerId: coOwner.id,
         neFormData,
         capitalBase: ownerCapitalBase.toString(),
         interestAllocation: interestAllocation.toString(),
-        selfEmploymentTaxDeduction: selfEmploymentTaxDeduction.toString(),
-        createdAt: new Date()
-      });
+        selfEmploymentTaxDeduction: selfEmploymentTaxDeduction.toString()
+      } as any);
     }
     
     return results;
