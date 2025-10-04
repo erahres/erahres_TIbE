@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import CsvUploadForm from "@/components/co-owners/CsvUploadForm";
 import ProgressIndicator from "@/components/layout/ProgressIndicator";
 import { formatPercent, parseSwedishNumber } from "@/lib/format";
+import { Trash2 } from "lucide-react";
 
 interface Project {
   id: string;
@@ -237,7 +238,7 @@ export default function CoOwnersPage() {
                             className="text-destructive hover:text-destructive/80"
                             data-testid={`button-delete-${owner.id}`}
                           >
-                            <i className="fas fa-trash text-sm"></i>
+                            <Trash2 className="h-4 w-4" />
                           </Button>
                         </TableCell>
                       </TableRow>
