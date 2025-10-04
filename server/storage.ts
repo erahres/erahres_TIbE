@@ -194,10 +194,7 @@ export class DatabaseStorage implements IStorage {
   // Co-owners
   async createCoOwner(insertCoOwner: InsertCoOwner): Promise<CoOwner> {
     const [coOwner] = await db.insert(coOwners)
-      .values({
-        ...insertCoOwner,
-        ownershipPercentage: insertCoOwner.ownershipPercentage.toString(),
-      })
+      .values(insertCoOwner)
       .returning();
     return coOwner;
   }
