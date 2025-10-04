@@ -305,7 +305,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const rowNum = i + 2; // +2 because of header row and 0-based index
 
         const name = row[nameCol!]?.trim();
-        const personalNumber = row[personalNumberCol!]?.trim();
+        let personalNumber = row[personalNumberCol!]?.trim();
 
         // Validate name
         if (!name) {
@@ -313,9 +313,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
           continue;
         }
 
-        // Validate personal number format (YYYYMMDD-XXXX or XXXXXX-XXXX for international)
-        if (!personalNumber || !/^\d{6,8}-\d{4}$/.test(personalNumber)) {
-          errors.push(`Row ${rowNum}: Invalid personal number format. Use YYYYMMDD-XXXX (Swedish) or XXXXXX-XXXX (International)`);
+        // Normalize personal number: add hyphen if missing (Excel removes it)
+        if (personalNumber) {
+          // Remove any existing hyphens first
+          const cleanNumber = personalNumber.replace(/-/g, '');
+          
+          // Validate it's only digits
+          if (!/^\d+$/.test(cleanNumber)) {
+            errors.push(`Row ${rowNum}: Personal number must contain only digits`);
+            continue;
+          }
+          
+          // Add hyphen at correct position based on length
+          if (cleanNumber.length === 12) {
+            // Swedish format: YYYYMMDD-XXXX
+            personalNumber = cleanNumber.slice(0, 8) + '-' + cleanNumber.slice(8);
+          } else if (cleanNumber.length === 10) {
+            // International format: XXXXXX-XXXX
+            personalNumber = cleanNumber.slice(0, 6) + '-' + cleanNumber.slice(6);
+          } else {
+            errors.push(`Row ${rowNum}: Personal number must be 10 or 12 digits (got ${cleanNumber.length})`);
+            continue;
+          }
+        } else {
+          errors.push(`Row ${rowNum}: Personal number is required`);
           continue;
         }
 
