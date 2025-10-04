@@ -380,8 +380,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               // Remove % sign and convert comma to dot
               const cleanStr = ownershipStr.replace('%', '').replace(',', '.');
               const ownership = parseFloat(cleanStr);
-              if (isNaN(ownership) || ownership <= 0 || ownership > 100) {
-                errors.push(`Row ${rowNum}, Year ${yearCol}: Invalid ownership percentage. Must be between 0.01 and 100`);
+              if (isNaN(ownership) || ownership < 0 || ownership > 100) {
+                errors.push(`Row ${rowNum}, Year ${yearCol}: Invalid ownership percentage. Must be between 0 and 100`);
                 continue;
               }
               ownershipYears[yearCol] = ownership;
@@ -394,8 +394,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           // Remove % sign and convert comma to dot
           const cleanStr = ownershipStr?.replace('%', '').replace(',', '.') || '0';
           const ownership = parseFloat(cleanStr);
-          if (isNaN(ownership) || ownership <= 0 || ownership > 100) {
-            errors.push(`Row ${rowNum}: Invalid ownership percentage. Must be between 0.01 and 100`);
+          if (isNaN(ownership) || ownership < 0 || ownership > 100) {
+            errors.push(`Row ${rowNum}: Invalid ownership percentage. Must be between 0 and 100`);
             continue;
           }
           const yearKey = project.taxYear.toString();
