@@ -144,4 +144,119 @@ export function setupAuth(app: Express) {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     res.json(req.user);
   });
+
+  // Password Reset Routes
+  app.post("/api/password-reset/request", async (req, res) => {
+    try {
+      const { username } = req.body;
+      
+      if (!username) {
+        return res.status(400).json({ message: "Username required" });
+      }
+
+      const user = await storage.getUserByUsername(username);
+      
+      // Don't reveal if user exists (security best practice)
+      if (!user) {
+        return res.json({ message: "If an account exists, a reset link will be provided" });
+      }
+
+      // Generate secure token (64 characters)
+      const token = randomBytes(32).toString("hex");
+      
+      // Token expires in 1 hour
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+      
+      await storage.createPasswordResetToken(user.id, token, expiresAt);
+      
+      // Log token for development purposes only (remove in production)
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`Password reset token for ${user.username}: ${token}`);
+        console.log(`Reset URL: /reset-password?token=${token}`);
+      }
+      
+      // In production, send an email with the token
+      // Never return the token in the response
+      res.json({ 
+        message: "If an account exists, a password reset link has been sent",
+        // NOTE: In production, integrate with email service to send reset link
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to process password reset request" });
+    }
+  });
+
+  app.post("/api/password-reset/verify", async (req, res) => {
+    try {
+      const { token } = req.body;
+      
+      if (!token) {
+        return res.status(400).json({ message: "Token required" });
+      }
+
+      const resetToken = await storage.getPasswordResetToken(token);
+      
+      if (!resetToken) {
+        return res.status(400).json({ message: "Invalid token" });
+      }
+
+      if (resetToken.used) {
+        return res.status(400).json({ message: "Token already used" });
+      }
+
+      if (new Date() > resetToken.expiresAt) {
+        return res.status(400).json({ message: "Token expired" });
+      }
+
+      res.json({ valid: true });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to verify token" });
+    }
+  });
+
+  app.post("/api/password-reset/reset", async (req, res) => {
+    try {
+      const { token, newPassword } = req.body;
+      
+      if (!token || !newPassword) {
+        return res.status(400).json({ message: "Token and new password required" });
+      }
+
+      if (newPassword.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+
+      const resetToken = await storage.getPasswordResetToken(token);
+      
+      if (!resetToken) {
+        return res.status(400).json({ message: "Invalid token" });
+      }
+
+      if (resetToken.used) {
+        return res.status(400).json({ message: "Token already used" });
+      }
+
+      if (new Date() > resetToken.expiresAt) {
+        return res.status(400).json({ message: "Token expired" });
+      }
+
+      // Get the user
+      const user = await storage.getUser(resetToken.userId);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      // Hash new password and update user
+      const hashedPassword = await hashPassword(newPassword);
+      await storage.updateUser(user.id, { password: hashedPassword });
+
+      // Mark token as used
+      await storage.markTokenAsUsed(resetToken.id);
+
+      res.json({ message: "Password successfully reset" });
+    } catch (error) {
+      console.error("Password reset error:", error);
+      res.status(500).json({ message: "Failed to reset password" });
+    }
+  });
 }

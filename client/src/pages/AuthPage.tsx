@@ -176,6 +176,12 @@ export default function AuthPage() {
                           )}
                           Logga in
                         </Button>
+                        
+                        <div className="text-center">
+                          <a href="/forgot-password" className="text-sm text-muted-foreground hover:text-primary">
+                            Glömt lösenord?
+                          </a>
+                        </div>
                       </form>
                     </Form>
                   </TabsContent>

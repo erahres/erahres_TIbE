@@ -7,9 +7,10 @@ import {
   type ProcessingResult,
   type SruMapping, type InsertSruMapping,
   type TaxRate, type InsertTaxRate,
+  type PasswordResetToken, type InsertPasswordResetToken,
   type AccountOverview,
   type Account,
-  users, projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates
+  users, projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates, passwordResetTokens
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc } from "drizzle-orm";
@@ -23,6 +24,7 @@ export interface IStorage {
   createUser(user: InsertUser): Promise<User>;
   getUser(id: number): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
+  updateUser(id: number, user: Partial<User>): Promise<User>;
 
   // Projects
   createProject(project: InsertProject): Promise<Project>;
@@ -65,6 +67,12 @@ export interface IStorage {
   getTaxRates(year: number): Promise<TaxRate | undefined>;
   createTaxRates(rates: InsertTaxRate): Promise<TaxRate>;
   updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate>;
+
+  // Password Reset
+  createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken>;
+  getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
+  markTokenAsUsed(tokenId: string): Promise<void>;
+  deleteExpiredTokens(): Promise<void>;
 
   // Session store
   sessionStore: session.SessionStore;
@@ -159,6 +167,16 @@ export class DatabaseStorage implements IStorage {
     const [user] = await db.select().from(users)
       .where(eq(users.username, username));
     return user || undefined;
+  }
+
+  async updateUser(id: number, updateData: Partial<User>): Promise<User> {
+    const [updated] = await db.update(users)
+      .set(updateData)
+      .where(eq(users.id, id))
+      .returning();
+    
+    if (!updated) throw new Error("User not found");
+    return updated;
   }
 
   // Projects
@@ -487,6 +505,36 @@ export class DatabaseStorage implements IStorage {
     
     if (!updated) throw new Error("Tax rates not found");
     return updated;
+  }
+
+  // Password Reset
+  async createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken> {
+    const [resetToken] = await db.insert(passwordResetTokens)
+      .values({ userId, token, expiresAt, used: false })
+      .returning();
+    return resetToken;
+  }
+
+  async getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined> {
+    const [resetToken] = await db.select()
+      .from(passwordResetTokens)
+      .where(eq(passwordResetTokens.token, token))
+      .limit(1);
+    return resetToken || undefined;
+  }
+
+  async markTokenAsUsed(tokenId: string): Promise<void> {
+    await db.update(passwordResetTokens)
+      .set({ used: true })
+      .where(eq(passwordResetTokens.id, tokenId));
+  }
+
+  async deleteExpiredTokens(): Promise<void> {
+    await db.delete(passwordResetTokens)
+      .where(and(
+        eq(passwordResetTokens.used, false),
+        sql`${passwordResetTokens.expiresAt} < NOW()`
+      ));
   }
 }
 

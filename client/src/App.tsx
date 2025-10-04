@@ -7,6 +7,8 @@ import { AuthProvider } from "@/hooks/use-auth";
 import { ProtectedRoute } from "@/lib/protected-route";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/AuthPage";
+import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
+import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import CoOwnersPage from "@/pages/CoOwnersPage";
 import SieImportPage from "@/pages/SieImportPage";
 import AdjustmentsPage from "@/pages/AdjustmentsPage";
@@ -22,6 +24,8 @@ function Router() {
   return (
     <Switch>
       <Route path="/auth" component={AuthPage} />
+      <Route path="/forgot-password" component={ForgotPasswordPage} />
+      <Route path="/reset-password" component={ResetPasswordPage} />
       <ProtectedRoute path="/" component={CoOwnersPage} />
       <ProtectedRoute path="/co-owners" component={CoOwnersPage} />
       <ProtectedRoute path="/sie-import" component={SieImportPage} />
