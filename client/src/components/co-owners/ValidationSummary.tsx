@@ -1,5 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { formatPercent } from "@/lib/format";
 
 interface ValidationSummaryProps {
   totalOwnership: number;
@@ -23,7 +24,7 @@ export default function ValidationSummary({ totalOwnership, coOwnerCount }: Vali
         <div className="mb-4">
           <div className="flex justify-between text-sm text-muted-foreground mb-1">
             <span>Total ägarandel</span>
-            <span data-testid="text-total-ownership">{totalOwnership.toFixed(1)}%</span>
+            <span data-testid="text-total-ownership">{formatPercent(totalOwnership, 1)}</span>
           </div>
           <Progress 
             value={totalOwnership} 
@@ -45,8 +46,8 @@ export default function ValidationSummary({ totalOwnership, coOwnerCount }: Vali
               <i className="fas fa-exclamation-triangle"></i>
               <span className="text-sm font-medium" data-testid="text-validation-remaining">
                 {remaining > 0 
-                  ? `${remaining.toFixed(1)}% kvarstår att fördela`
-                  : `${Math.abs(remaining).toFixed(1)}% över 100%`
+                  ? `${formatPercent(remaining, 1)} kvarstår att fördela`
+                  : `${formatPercent(Math.abs(remaining), 1)} över 100%`
                 }
               </span>
             </div>
@@ -68,7 +69,7 @@ export default function ValidationSummary({ totalOwnership, coOwnerCount }: Vali
             </div>
             <div>
               <div className="text-2xl font-bold text-foreground" data-testid="text-average-ownership">
-                {averageOwnership.toFixed(1)}%
+                {formatPercent(averageOwnership, 1)}
               </div>
               <div className="text-xs text-muted-foreground">Snitt andel</div>
             </div>

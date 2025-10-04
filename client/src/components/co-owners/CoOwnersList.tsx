@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { formatPercent, formatNumber } from "@/lib/format";
 
 interface CoOwner {
   id: string;
@@ -113,7 +114,7 @@ export default function CoOwnersList({ coOwners, totalOwnership }: CoOwnersListP
                   </TableCell>
                   <TableCell className="text-right">
                     <Badge variant="secondary" data-testid={`badge-ownership-${owner.id}`}>
-                      {parseFloat(owner.ownershipPercentage).toFixed(1)}%
+                      {formatPercent(parseFloat(owner.ownershipPercentage), 1)}
                     </Badge>
                   </TableCell>
                   <TableCell>
@@ -151,7 +152,7 @@ export default function CoOwnersList({ coOwners, totalOwnership }: CoOwnersListP
                     variant={Math.abs(totalOwnership - 100) < 0.01 ? "default" : "secondary"}
                     data-testid="badge-total-ownership"
                   >
-                    {totalOwnership.toFixed(1)}%
+                    {formatPercent(totalOwnership, 1)}
                   </Badge>
                 </TableCell>
                 <TableCell></TableCell>

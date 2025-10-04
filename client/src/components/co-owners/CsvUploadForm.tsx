@@ -229,7 +229,7 @@ export default function CsvUploadForm() {
               <CheckCircle className="h-8 w-8 text-green-500 mx-auto" />
               <p className="font-medium">{selectedFile.name}</p>
               <p className="text-sm text-muted-foreground">
-                {(selectedFile.size / 1024).toFixed(1)} KB
+                {(selectedFile.size / 1024).toLocaleString('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB
               </p>
             </div>
           ) : (
