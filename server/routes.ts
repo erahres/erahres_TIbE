@@ -15,11 +15,21 @@ import {
 import multer from "multer";
 import { parse } from "csv-parse/sync";
 import * as iconv from "iconv-lite";
+import * as XLSX from "xlsx";
 
 const upload = multer({ storage: multer.memoryStorage() });
 const csvUpload = multer({ 
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['.csv', '.xlsx', '.xls'];
+    const ext = file.originalname.toLowerCase().substring(file.originalname.lastIndexOf('.'));
+    if (allowedTypes.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only CSV and Excel files (.csv, .xlsx, .xls) are allowed'));
+    }
+  }
 });
 
 // Middleware to require authentication
@@ -240,32 +250,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!req.file) {
         return res.status(400).json({ 
           success: false, 
-          message: "No CSV file uploaded" 
+          message: "No file uploaded" 
         });
       }
 
-      // Parse CSV content
-      const csvContent = req.file.buffer.toString('utf-8');
+      // Detect file type and parse accordingly
+      const fileName = req.file.originalname.toLowerCase();
+      const isExcel = fileName.endsWith('.xlsx') || fileName.endsWith('.xls');
       let records: any[];
       
       try {
-        records = parse(csvContent, {
-          columns: true,
-          skip_empty_lines: true,
-          trim: true,
-          bom: true // Handle BOM for UTF-8 files
-        });
+        if (isExcel) {
+          // Parse Excel file
+          const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+          const sheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[sheetName];
+          records = XLSX.utils.sheet_to_json(worksheet, { 
+            raw: false, // Get formatted strings (preserves Excel formatting)
+            defval: '' // Default value for empty cells
+          });
+        } else {
+          // Parse CSV file
+          const csvContent = req.file.buffer.toString('utf-8');
+          records = parse(csvContent, {
+            columns: true,
+            skip_empty_lines: true,
+            trim: true,
+            bom: true // Handle BOM for UTF-8 files
+          });
+        }
       } catch (parseError) {
         return res.status(400).json({
           success: false,
-          message: "Invalid CSV format. Please check the file structure."
+          message: `Invalid file format. Please check the file structure. Error: ${parseError instanceof Error ? parseError.message : 'Unknown error'}`
         });
       }
 
       if (records.length === 0) {
         return res.status(400).json({
           success: false,
-          message: "CSV file is empty or has no valid data rows."
+          message: "File is empty or has no valid data rows."
         });
       }
 

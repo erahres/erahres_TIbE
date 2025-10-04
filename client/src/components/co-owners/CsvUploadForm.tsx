@@ -119,10 +119,17 @@ export default function CsvUploadForm() {
   });
 
   const handleFileSelect = (file: File) => {
-    if (file.type !== 'text/csv' && !file.name.endsWith('.csv')) {
+    const isValidType = file.type === 'text/csv' || 
+                        file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+                        file.type === 'application/vnd.ms-excel' ||
+                        file.name.endsWith('.csv') || 
+                        file.name.endsWith('.xlsx') || 
+                        file.name.endsWith('.xls');
+    
+    if (!isValidType) {
       toast({
         title: "Fel filtyp",
-        description: "Endast CSV-filer är tillåtna",
+        description: "Endast CSV och Excel-filer (.csv, .xlsx, .xls) är tillåtna",
         variant: "destructive",
       });
       return;
@@ -131,7 +138,7 @@ export default function CsvUploadForm() {
     if (file.size > 5 * 1024 * 1024) { // 5MB limit
       toast({
         title: "Fil för stor",
-        description: "CSV-filen får max vara 5MB",
+        description: "Filen får max vara 5MB",
         variant: "destructive",
       });
       return;
@@ -186,10 +193,10 @@ export default function CsvUploadForm() {
       <CardHeader>
         <CardTitle className="flex items-center space-x-2">
           <Upload className="h-5 w-5" />
-          <span>Importera delägare från CSV</span>
+          <span>Importera delägare från fil</span>
         </CardTitle>
         <CardDescription>
-          Ladda upp en CSV-fil med delägare för att importera flera delägare samtidigt
+          Ladda upp en CSV- eller Excel-fil (.csv, .xlsx, .xls) med delägare för att importera flera delägare samtidigt
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -235,29 +242,29 @@ export default function CsvUploadForm() {
           ) : (
             <div className="space-y-2">
               <Upload className="h-8 w-8 text-muted-foreground mx-auto" />
-              <p className="font-medium">Dra och släpp en CSV-fil här</p>
-              <p className="text-sm text-muted-foreground">eller klicka för att välja fil</p>
+              <p className="font-medium">Dra och släpp en CSV- eller Excel-fil här</p>
+              <p className="text-sm text-muted-foreground">eller klicka för att välja fil (.csv, .xlsx, .xls)</p>
             </div>
           )}
           
           <Input
             type="file"
-            accept=".csv"
+            accept=".csv,.xlsx,.xls"
             onChange={handleFileInput}
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             data-testid="input-csv-file"
           />
         </div>
 
-        {/* CSV Format Info */}
+        {/* File Format Info */}
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            <strong>CSV-format:</strong> namn,personnummer,2024,2023,2022,...<br />
+            <strong>Filformat:</strong> Kolumner: namn, personnummer, 2025, 2024, 2023, ...<br />
             <span className="text-sm">
-              • Personnummer: YYYYMMDD-XXXX<br />
-              • Årkolumner: Ägarandel per år som decimal (t.ex. 45.5)<br />
-              • Bakåtkompatibelt: Du kan också använda en "ägarandel"-kolumn för enbart aktuellt år
+              • Personnummer: 10 eller 12 siffror (bindestreck läggs till automatiskt)<br />
+              • Årkolumner: Ägarandel per år i procent (t.ex. 45,5 eller 45.5)<br />
+              • Fungerar med både CSV och Excel (.xlsx, .xls)
             </span>
           </AlertDescription>
         </Alert>
@@ -286,7 +293,7 @@ export default function CsvUploadForm() {
             ) : (
               <>
                 <Upload className="h-4 w-4 mr-2" />
-                Importera CSV
+                Importera fil
               </>
             )}
           </Button>
