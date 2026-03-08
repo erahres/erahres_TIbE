@@ -5,17 +5,25 @@ import { setupAuth } from "./auth";
 import { SieParser } from "./services/sieParser";
 import { TaxCalculator } from "./services/taxCalculator";
 import { SruGenerator } from "./services/sruGenerator";
-import { 
-  insertCoOwnerSchema, 
+import { getAiAdvisor, type AiChatMessage } from "./services/aiAdvisor";
+import {
+  insertCoOwnerSchema,
   insertAdjustmentEntrySchema,
   insertSruMappingSchema,
   insertTaxRateSchema,
-  type Account 
+  type Account
 } from "@shared/schema";
 import multer from "multer";
 import { parse } from "csv-parse/sync";
 import * as iconv from "iconv-lite";
 import * as XLSX from "xlsx";
+import rateLimit from "express-rate-limit";
+
+const aiRateLimit = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 20,
+  message: { message: "För många AI-förfrågningar. Försök igen om en minut." },
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -920,6 +928,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(taxRates);
     } catch (error) {
       res.status(500).json({ message: "Failed to update tax rates" });
+    }
+  });
+
+  // AI Advisor
+  app.post("/api/ai/chat", requireAuth, aiRateLimit, async (req, res) => {
+    try {
+      const { message, history, context } = req.body;
+
+      if (!message || typeof message !== 'string' || message.trim().length === 0) {
+        return res.status(400).json({ message: "Meddelande krävs" });
+      }
+
+      if (message.length > 2000) {
+        return res.status(400).json({ message: "Meddelandet är för långt (max 2000 tecken)" });
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(503).json({ message: "AI-tjänsten är inte konfigurerad. Lägg till GEMINI_API_KEY i miljövariabler." });
+      }
+
+      const validHistory: AiChatMessage[] = Array.isArray(history)
+        ? history.slice(-20).filter((m: any) =>
+            m && typeof m.role === 'string' && typeof m.text === 'string' &&
+            (m.role === 'user' || m.role === 'model')
+          )
+        : [];
+
+      const advisor = getAiAdvisor();
+      const response = await advisor.chat(message.trim(), validHistory, context || {});
+
+      res.json({ response });
+    } catch (error) {
+      console.error("AI chat error:", error);
+      const msg = error instanceof Error ? error.message : "AI-tjänsten är inte tillgänglig";
+      res.status(500).json({ message: msg });
     }
   });
 

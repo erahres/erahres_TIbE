@@ -61,6 +61,15 @@ const passwordResetRateLimit = rateLimit({
   message: { message: "För många återställningsförsök. Försök igen om en timme." },
 });
 
+// Rate limiting: max 20 token-verifieringar per timme per IP (mot brute-force)
+const passwordResetVerifyRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "För många verifieringsförsök. Försök igen om en timme." },
+});
+
 export function setupAuth(app: Express) {
   const sessionSettings: session.SessionOptions = {
     secret: process.env.SESSION_SECRET!,
@@ -214,7 +223,7 @@ export function setupAuth(app: Express) {
     }
   });
 
-  app.post("/api/password-reset/verify", async (req, res) => {
+  app.post("/api/password-reset/verify", passwordResetVerifyRateLimit, async (req, res) => {
     try {
       const { token } = req.body;
       
@@ -250,8 +259,8 @@ export function setupAuth(app: Express) {
         return res.status(400).json({ message: "Token and new password required" });
       }
 
-      if (newPassword.length < 6) {
-        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      if (newPassword.length < 8) {
+        return res.status(400).json({ message: "Lösenordet måste vara minst 8 tecken" });
       }
 
       const resetToken = await storage.getPasswordResetToken(token);

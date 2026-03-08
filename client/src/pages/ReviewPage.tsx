@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ProgressIndicator from "@/components/layout/ProgressIndicator";
 import { Link } from "wouter";
+import { CheckCircle, XCircle, AlertTriangle, Info } from "lucide-react";
 
 interface ProcessingResult {
   id: string;
@@ -25,6 +26,72 @@ interface CoOwner {
   name: string;
   personalNumber: string;
   ownershipPercentage: string;
+}
+
+function ValidationStatus({ coOwners, results }: { coOwners: CoOwner[]; results: ProcessingResult[] }) {
+  const totalOwnership = coOwners.reduce((sum, o) => sum + parseFloat(o.ownershipPercentage || "0"), 0);
+  const allHaveResults = coOwners.length > 0 && coOwners.every(o => results.some(r => r.coOwnerId === o.id));
+  const ownershipOk = Math.abs(totalOwnership - 100) < 0.1;
+  const hasCalculations = results.length > 0;
+  const allReady = allHaveResults && ownershipOk && hasCalculations;
+
+  const checks = [
+    {
+      ok: allHaveResults,
+      label: "Alla delägare har beräknade resultat",
+      warn: !allHaveResults && coOwners.length > 0 ? "Kör bearbetning på nytt" : undefined,
+    },
+    {
+      ok: ownershipOk,
+      label: `Ägarandelar summerar till 100% (${totalOwnership.toFixed(2)}%)`,
+      warn: !ownershipOk ? `Skillnad: ${(totalOwnership - 100).toFixed(2)}% — justera i Delägare` : undefined,
+    },
+    {
+      ok: hasCalculations,
+      label: "Räntefördelning och egenavgifter beräknade",
+    },
+  ];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Valideringsstatus</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-3">
+          {checks.map((c, i) => (
+            <div key={i} className={`flex items-start space-x-2 ${c.ok ? "text-green-600" : "text-destructive"}`}>
+              {c.ok ? <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" /> : <XCircle className="w-4 h-4 mt-0.5 shrink-0" />}
+              <div>
+                <span className="text-sm font-medium">{c.label}</span>
+                {c.warn && <p className="text-xs mt-0.5 opacity-80">{c.warn}</p>}
+              </div>
+            </div>
+          ))}
+
+          <div className={`mt-4 p-3 rounded-md border ${allReady ? "bg-green-50 border-green-200 dark:bg-green-950/20 dark:border-green-800" : "bg-orange-50 border-orange-200 dark:bg-orange-950/20 dark:border-orange-800"}`}>
+            <div className="flex items-center space-x-2">
+              {allReady ? (
+                <>
+                  <Info className="w-4 h-4 text-green-600 shrink-0" />
+                  <span className="text-sm font-medium text-green-700 dark:text-green-400">
+                    Data är redo för SRU-export till Skatteverket
+                  </span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="w-4 h-4 text-orange-600 shrink-0" />
+                  <span className="text-sm font-medium text-orange-700 dark:text-orange-400">
+                    Åtgärda varningarna ovan innan export
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function ReviewPage() {
@@ -249,38 +316,7 @@ export default function ReviewPage() {
       </Card>
 
       {/* Validation Status */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Valideringsstatus</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            <div className="flex items-center space-x-2 text-green-600">
-              <i className="fas fa-check-circle"></i>
-              <span className="text-sm font-medium">Alla delägare har beräknade resultat</span>
-            </div>
-            
-            <div className="flex items-center space-x-2 text-green-600">
-              <i className="fas fa-check-circle"></i>
-              <span className="text-sm font-medium">Ägarandelar summerar till 100%</span>
-            </div>
-            
-            <div className="flex items-center space-x-2 text-green-600">
-              <i className="fas fa-check-circle"></i>
-              <span className="text-sm font-medium">Räntefördelning och egenavgifter beräknade</span>
-            </div>
-            
-            <div className="mt-4 p-3 bg-accent/10 border border-accent/20 rounded-md">
-              <div className="flex items-center space-x-2">
-                <i className="fas fa-info-circle text-accent"></i>
-                <span className="text-sm font-medium text-accent-foreground">
-                  Data är redo för SRU-export till Skatteverket
-                </span>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <ValidationStatus coOwners={coOwners} results={results} />
 
       {/* Navigation */}
       <div className="flex items-center justify-between">

@@ -19,6 +19,7 @@ import SruMappingPage from "@/pages/SruMappingPage";
 import TaxRatesPage from "@/pages/TaxRatesPage";
 import AppHeader from "@/components/layout/AppHeader";
 import Sidebar from "@/components/layout/Sidebar";
+import AiAdvisor from "@/components/ai/AiAdvisor";
 
 function Router() {
   return (
@@ -54,6 +55,7 @@ function App() {
               </main>
             </div>
           </div>
+          <AiAdvisor />
           <Toaster />
         </TooltipProvider>
       </AuthProvider>
