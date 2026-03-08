@@ -1,51 +1,75 @@
 import { ProcessingResult, SruMapping, CoOwner } from "@shared/schema";
 
+/**
+ * Generates SRU files according to Skatteverket's technical specification (SKV 269).
+ *
+ * Correct SRU format for NE-bilaga:
+ *   #BLANKETT NE
+ *   #IDENTITET [personnummer] [Förnamn Efternamn]
+ *   #UPPGIFT [SRU-kod] [värde]
+ *   ...
+ *   #BLANKETT SLUT
+ *   (repeat per person)
+ *   #FIL SLUT
+ */
 export class SruGenerator {
   static generateSruFile(
     results: ProcessingResult[],
     coOwners: CoOwner[],
     mappings: SruMapping[]
   ): string {
-    let sruContent = '';
-    
-    // SRU file header
-    sruContent += '#BLANKETT NE-1\n';
-    sruContent += `#IDENTITET ${new Date().getFullYear().toString().slice(-2)}${new Date().getMonth().toString().padStart(2, '0')}${new Date().getDate().toString().padStart(2, '0')}\n`;
-    sruContent += '#SYSTEMINFO "Skogsfastighet Deklaration v1.0"\n';
-    
+    const lines: string[] = [];
+
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0'); // getMonth() is 0-indexed
+    const dd = String(now.getDate()).padStart(2, '0');
+    const generatedDate = `${yyyy}${mm}${dd}`;
+
+    // One #BLANKETT NE block per co-owner
     for (const result of results) {
       const coOwner = coOwners.find(c => c.id === result.coOwnerId);
       if (!coOwner) continue;
-      
-      // Personal information
-      sruContent += `#UPPGIFT ${this.formatPersonalNumber(coOwner.personalNumber)} 001 ${coOwner.name}\n`;
-      sruContent += `#UPPGIFT ${this.formatPersonalNumber(coOwner.personalNumber)} 002 ${coOwner.personalNumber}\n`;
-      
-      // Financial data from NE form
+
+      lines.push('#BLANKETT NE');
+      // #IDENTITET [personnummer] [namn] [datum]
+      // Personnummer kept with hyphen as-is (YYYYMMDD-XXXX or XXXXXX-XXXX)
+      lines.push(`#IDENTITET ${coOwner.personalNumber} ${coOwner.name} ${generatedDate}`);
+      lines.push(`#SYSTEMINFO "IbE Deklaration v1.0"`);
+
       const neData = result.neFormData as any;
-      for (const [field, value] of Object.entries(neData)) {
-        const mapping = mappings.find(m => m.description.toLowerCase().includes(field.toLowerCase()));
-        if (mapping && typeof value === 'number') {
-          sruContent += `#UPPGIFT ${this.formatPersonalNumber(coOwner.personalNumber)} ${mapping.sruCode} ${Math.round(value)}\n`;
+
+      // Map NE-bilaga fields to SRU codes via the configured mappings.
+      // Each mapping has a description that matches one of the neData keys.
+      for (const mapping of mappings) {
+        if (!mapping.isActive) continue;
+        // Find the neData field whose name matches the mapping description
+        const fieldKey = Object.keys(neData).find(
+          k => k.toLowerCase() === mapping.description.toLowerCase()
+        );
+        const value = fieldKey !== undefined ? neData[fieldKey] : undefined;
+        if (typeof value === 'number' && isFinite(value)) {
+          lines.push(`#UPPGIFT ${mapping.sruCode} ${Math.round(value)}`);
         }
       }
-      
-      // Interest allocation
-      if (result.interestAllocation) {
-        sruContent += `#UPPGIFT ${this.formatPersonalNumber(coOwner.personalNumber)} 710 ${Math.round(parseFloat(result.interestAllocation))}\n`;
+
+      // Positiv räntefördelning (SRU-kod 801 per SKV 269 NE)
+      const interestAllocation = parseFloat(result.interestAllocation ?? '0');
+      if (interestAllocation > 0) {
+        lines.push(`#UPPGIFT 801 ${Math.round(interestAllocation)}`);
       }
-      
-      // Self-employment tax deduction
-      if (result.selfEmploymentTaxDeduction) {
-        sruContent += `#UPPGIFT ${this.formatPersonalNumber(coOwner.personalNumber)} 720 ${Math.round(parseFloat(result.selfEmploymentTaxDeduction))}\n`;
+
+      // Avdrag för beräknade egenavgifter (SRU-kod 820 per SKV 269 NE)
+      const selfEmploymentDeduction = parseFloat(result.selfEmploymentTaxDeduction ?? '0');
+      if (selfEmploymentDeduction > 0) {
+        lines.push(`#UPPGIFT 820 ${Math.round(selfEmploymentDeduction)}`);
       }
+
+      lines.push('#BLANKETT SLUT');
     }
-    
-    sruContent += '#SLUTPOST\n';
-    return sruContent;
-  }
-  
-  private static formatPersonalNumber(personalNumber: string): string {
-    return personalNumber.replace('-', '');
+
+    lines.push('#FIL SLUT');
+
+    return lines.join('\n') + '\n';
   }
 }

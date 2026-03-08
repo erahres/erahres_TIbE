@@ -183,13 +183,13 @@ export default function ProcessingPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead className="font-semibold">Delägare<br/><span className="text-xs font-normal text-muted-foreground">(Ägarandel)</span></TableHead>
-                      <TableHead className="text-right font-semibold">Intäkter<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.1</span></TableHead>
-                      <TableHead className="text-right font-semibold">Kostnader<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.2</span></TableHead>
-                      <TableHead className="text-right font-semibold">Avskrivningar<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.3</span></TableHead>
-                      <TableHead className="text-right font-semibold bg-muted/30">Resultat<br/><span className="text-xs font-normal text-muted-foreground">Fält 3.4</span></TableHead>
-                      <TableHead className="text-right font-semibold">Kapitalunderlag<br/><span className="text-xs font-normal text-muted-foreground">Fält 4.1</span></TableHead>
-                      <TableHead className="text-right font-semibold">Räntefördelning<br/><span className="text-xs font-normal text-muted-foreground">Fält 4.2</span></TableHead>
-                      <TableHead className="text-right font-semibold">Egenavgifter<br/><span className="text-xs font-normal text-muted-foreground">Schablonbelopp</span></TableHead>
+                      <TableHead className="text-right font-semibold">Summa intäkter<br/><span className="text-xs font-normal text-muted-foreground">NE – Intäkter (R1–R3)</span></TableHead>
+                      <TableHead className="text-right font-semibold">Övriga kostnader<br/><span className="text-xs font-normal text-muted-foreground">NE – Kostnader exkl. avskr.</span></TableHead>
+                      <TableHead className="text-right font-semibold">Avskrivningar<br/><span className="text-xs font-normal text-muted-foreground">NE – Av- och nedskrivningar (R10)</span></TableHead>
+                      <TableHead className="text-right font-semibold bg-muted/30">Resultat<br/><span className="text-xs font-normal text-muted-foreground">NE – Rörelseresultat</span></TableHead>
+                      <TableHead className="text-right font-semibold">Kapitalunderlag<br/><span className="text-xs font-normal text-muted-foreground">NE – Kapitalunderlag räntefördelning</span></TableHead>
+                      <TableHead className="text-right font-semibold">Positiv räntefördelning<br/><span className="text-xs font-normal text-muted-foreground">NE – Räntefördelning till inkomst</span></TableHead>
+                      <TableHead className="text-right font-semibold">Avdrag egenavgifter<br/><span className="text-xs font-normal text-muted-foreground">NE – Schablonavdrag egenavgifter</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

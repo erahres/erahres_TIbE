@@ -17,7 +17,10 @@ import { parse } from "csv-parse/sync";
 import * as iconv from "iconv-lite";
 import * as XLSX from "xlsx";
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit for SIE files
+});
 const csvUpload = multer({ 
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
@@ -867,8 +870,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // SRU Mappings
-  app.get("/api/sru-mappings", async (req, res) => {
+  // SRU Mappings (kräver inloggning - känsliga skatteuppgifter)
+  app.get("/api/sru-mappings", requireAuth, async (req, res) => {
     try {
       const mappings = await storage.getSruMappings();
       res.json(mappings);
@@ -877,7 +880,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/sru-mappings/:id", async (req, res) => {
+  app.patch("/api/sru-mappings/:id", requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
       const validated = insertSruMappingSchema.partial().parse(req.body);
@@ -888,8 +891,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Tax Rates
-  app.get("/api/tax-rates/:year", async (req, res) => {
+  // Tax Rates (kräver inloggning - känsliga skatteuppgifter)
+  app.get("/api/tax-rates/:year", requireAuth, async (req, res) => {
     try {
       const year = parseInt(req.params.year);
       const taxRates = await storage.getTaxRates(year);
@@ -899,7 +902,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/tax-rates", async (req, res) => {
+  app.post("/api/tax-rates", requireAuth, async (req, res) => {
     try {
       const validated = insertTaxRateSchema.parse(req.body);
       const taxRates = await storage.createTaxRates(validated);
@@ -909,7 +912,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/tax-rates/:id", async (req, res) => {
+  app.patch("/api/tax-rates/:id", requireAuth, async (req, res) => {
     try {
       const { id } = req.params;
       const validated = insertTaxRateSchema.partial().parse(req.body);

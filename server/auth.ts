@@ -4,6 +4,7 @@ import { Express } from "express";
 import session from "express-session";
 import { scrypt, randomBytes, timingSafeEqual } from "crypto";
 import { promisify } from "util";
+import rateLimit from "express-rate-limit";
 import { storage } from "./storage";
 import { User as SelectUser, PublicUser, insertUserSchema } from "@shared/schema";
 
@@ -32,6 +33,33 @@ function sanitizeUser(user: SelectUser): PublicUser {
   const { password, ...publicUser } = user;
   return publicUser;
 }
+
+// Rate limiting: max 10 inloggningsförsök per 15 minuter per IP
+const loginRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "För många inloggningsförsök. Försök igen om 15 minuter." },
+});
+
+// Rate limiting: max 5 registreringar per timme per IP
+const registerRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "För många registreringsförsök. Försök igen om en timme." },
+});
+
+// Rate limiting: max 5 lösenordsåterställningar per timme per IP
+const passwordResetRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "För många återställningsförsök. Försök igen om en timme." },
+});
 
 export function setupAuth(app: Express) {
   const sessionSettings: session.SessionOptions = {
@@ -81,7 +109,7 @@ export function setupAuth(app: Express) {
     }
   });
 
-  app.post("/api/register", async (req, res, next) => {
+  app.post("/api/register", registerRateLimit, async (req, res, next) => {
     try {
       // Validate the request body
       const validatedData = insertUserSchema.parse(req.body);
@@ -110,7 +138,7 @@ export function setupAuth(app: Express) {
     }
   });
 
-  app.post("/api/login", (req, res, next) => {
+  app.post("/api/login", loginRateLimit, (req, res, next) => {
     // Regenerate session for security
     req.session.regenerate((err) => {
       if (err) return next(err);
@@ -146,7 +174,7 @@ export function setupAuth(app: Express) {
   });
 
   // Password Reset Routes
-  app.post("/api/password-reset/request", async (req, res) => {
+  app.post("/api/password-reset/request", passwordResetRateLimit, async (req, res) => {
     try {
       const { username } = req.body;
       
