@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth } from "./auth";
+import { setupAuth, verifyFirebaseToken } from "./auth";
 import { SieParser } from "./services/sieParser";
 import { TaxCalculator } from "./services/taxCalculator";
 import { SruGenerator } from "./services/sruGenerator";
@@ -29,7 +29,7 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit for SIE files
 });
-const csvUpload = multer({ 
+const csvUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
   fileFilter: (req, file, cb) => {
@@ -43,13 +43,8 @@ const csvUpload = multer({
   }
 });
 
-// Middleware to require authentication
-function requireAuth(req: any, res: any, next: any) {
-  if (!req.isAuthenticated()) {
-    return res.status(401).json({ message: "Authentication required" });
-  }
-  next();
-}
+// Middleware to require authentication (Firebase ID token)
+const requireAuth = verifyFirebaseToken;
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup authentication routes

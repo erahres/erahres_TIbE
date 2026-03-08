@@ -1,43 +1,144 @@
-import { 
-  type User, type InsertUser,
-  type Project, type InsertProject,
-  type CoOwner, type InsertCoOwner,
-  type SieFile, type InsertSieFile,
-  type AdjustmentEntry, type InsertAdjustmentEntry,
+import {
+  type User,
+  type InsertUser,
+  type Project,
+  type InsertProject,
+  type CoOwner,
+  type InsertCoOwner,
+  type SieFile,
+  type InsertSieFile,
+  type AdjustmentEntry,
+  type InsertAdjustmentEntry,
   type ProcessingResult,
-  type SruMapping, type InsertSruMapping,
-  type TaxRate, type InsertTaxRate,
-  type PasswordResetToken, type InsertPasswordResetToken,
+  type SruMapping,
+  type InsertSruMapping,
+  type TaxRate,
+  type InsertTaxRate,
   type AccountOverview,
   type Account,
-  users, projects, coOwners, sieFiles, adjustmentEntries, processingResults, sruMappings, taxRates, passwordResetTokens
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc } from "drizzle-orm";
-import session from "express-session";
-import connectPg from "connect-pg-simple";
-import { pool } from "./db";
+import { FieldValue, Timestamp, DocumentReference, DocumentData } from "firebase-admin/firestore";
 import { SieParser } from "./services/sieParser";
+
+// ─── Helper: convert Firestore Timestamp → Date ──────────────────────────────
+
+function toDate(ts: any): Date {
+  if (!ts) return new Date();
+  if (ts instanceof Timestamp) return ts.toDate();
+  if (ts instanceof Date) return ts;
+  return new Date(ts);
+}
+
+function docToUser(id: string, data: DocumentData): User {
+  return {
+    id,
+    username: data.username ?? "",
+    email: data.email ?? "",
+    name: data.name ?? null,
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+function docToProject(id: string, data: DocumentData): Project {
+  return {
+    id,
+    userId: data.userId,
+    name: data.name,
+    taxYear: data.taxYear,
+    createdAt: toDate(data.createdAt),
+    updatedAt: toDate(data.updatedAt),
+  };
+}
+
+function docToCoOwner(id: string, data: DocumentData): CoOwner {
+  return {
+    id,
+    projectId: data.projectId,
+    name: data.name,
+    personalNumber: data.personalNumber,
+    ownershipYears: data.ownershipYears ?? {},
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+function docToSieFile(id: string, data: DocumentData): SieFile {
+  return {
+    id,
+    projectId: data.projectId,
+    filename: data.filename,
+    content: data.content,
+    accounts: data.accounts ?? [],
+    uploadedAt: toDate(data.uploadedAt),
+  };
+}
+
+function docToAdjustment(id: string, data: DocumentData): AdjustmentEntry {
+  return {
+    id,
+    projectId: data.projectId,
+    accountNumber: data.accountNumber,
+    description: data.description,
+    debit: data.debit ?? "0",
+    credit: data.credit ?? "0",
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+function docToResult(id: string, data: DocumentData): ProcessingResult {
+  return {
+    id,
+    projectId: data.projectId,
+    coOwnerId: data.coOwnerId,
+    neFormData: data.neFormData,
+    capitalBase: data.capitalBase ?? null,
+    interestAllocation: data.interestAllocation ?? null,
+    selfEmploymentTaxDeduction: data.selfEmploymentTaxDeduction ?? null,
+    createdAt: toDate(data.createdAt),
+  };
+}
+
+function docToSruMapping(id: string, data: DocumentData): SruMapping {
+  return {
+    id,
+    accountNumber: data.accountNumber,
+    sruCode: data.sruCode,
+    description: data.description,
+    isActive: data.isActive ?? true,
+  };
+}
+
+function docToTaxRate(id: string, data: DocumentData): TaxRate {
+  return {
+    id,
+    taxYear: data.taxYear,
+    stateLoanRate: data.stateLoanRate,
+    selfEmploymentTaxRate: data.selfEmploymentTaxRate,
+    isActive: data.isActive ?? true,
+  };
+}
+
+// ─── Storage interface ────────────────────────────────────────────────────────
 
 export interface IStorage {
   // Users
-  createUser(user: InsertUser): Promise<User>;
-  getUser(id: number): Promise<User | undefined>;
+  createUser(uid: string, user: Omit<InsertUser, "password">): Promise<User>;
+  getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
-  updateUser(id: number, user: Partial<User>): Promise<User>;
+  updateUser(id: string, user: Partial<User>): Promise<User>;
 
   // Projects
   createProject(project: InsertProject): Promise<Project>;
   getProject(id: string): Promise<Project | undefined>;
-  getCurrentProject(userId: number): Promise<Project | undefined>;
-  getUserProjects(userId: number): Promise<Project[]>;
-  updateProject(userId: number, id: string, project: Partial<Project>): Promise<Project>;
+  getCurrentProject(userId: string): Promise<Project | undefined>;
+  getUserProjects(userId: string): Promise<Project[]>;
+  updateProject(userId: string, id: string, project: Partial<Project>): Promise<Project>;
 
   // Co-owners
   createCoOwner(coOwner: InsertCoOwner): Promise<CoOwner>;
   getCoOwners(projectId: string): Promise<CoOwner[]>;
-  updateCoOwner(userId: number, id: string, coOwner: Partial<CoOwner>): Promise<CoOwner>;
-  deleteCoOwner(userId: number, id: string): Promise<void>;
+  updateCoOwner(userId: string, id: string, coOwner: Partial<CoOwner>): Promise<CoOwner>;
+  deleteCoOwner(userId: string, id: string): Promise<void>;
 
   // SIE Files
   createSieFile(sieFile: InsertSieFile): Promise<SieFile>;
@@ -47,15 +148,14 @@ export interface IStorage {
   // Adjustment Entries
   createAdjustmentEntry(entry: InsertAdjustmentEntry & { projectId: string }): Promise<AdjustmentEntry>;
   getAdjustmentEntries(projectId: string): Promise<AdjustmentEntry[]>;
-  updateAdjustmentEntry(userId: number, id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry>;
-  deleteAdjustmentEntry(userId: number, id: string): Promise<void>;
-  createBatchAdjustmentEntries(projectId: string, entries: Omit<InsertAdjustmentEntry, 'projectId'>[]): Promise<AdjustmentEntry[]>;
-  
+  deleteAdjustmentEntry(userId: string, id: string): Promise<void>;
+  createBatchAdjustmentEntries(projectId: string, entries: InsertAdjustmentEntry[]): Promise<AdjustmentEntry[]>;
+
   // Account Overview
   getAccountsOverview(projectId: string): Promise<AccountOverview[]>;
 
   // Processing Results
-  createProcessingResult(result: Omit<ProcessingResult, 'id' | 'createdAt'>): Promise<ProcessingResult>;
+  createProcessingResult(result: Omit<ProcessingResult, "id" | "createdAt">): Promise<ProcessingResult>;
   getProcessingResults(projectId: string): Promise<ProcessingResult[]>;
   clearProcessingResults(projectId: string): Promise<void>;
 
@@ -67,38 +167,24 @@ export interface IStorage {
   getTaxRates(year: number): Promise<TaxRate | undefined>;
   createTaxRates(rates: InsertTaxRate): Promise<TaxRate>;
   updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate>;
-
-  // Password Reset
-  createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken>;
-  getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
-  markTokenAsUsed(tokenId: string): Promise<void>;
-  deleteExpiredTokens(): Promise<void>;
-
-  // Session store
-  sessionStore: session.SessionStore;
 }
 
-const PostgresSessionStore = connectPg(session);
+// ─── FirestoreStorage implementation ─────────────────────────────────────────
 
-export class DatabaseStorage implements IStorage {
-  public sessionStore: session.SessionStore;
-  private initialized = false;
+export class FirestoreStorage implements IStorage {
+  private defaultsInitialized = false;
 
-  constructor() {
-    this.sessionStore = new PostgresSessionStore({ 
-      pool, 
-      createTableIfMissing: true 
-    });
-    this.initializeDefaults();
-  }
+  private async ensureDefaults() {
+    if (this.defaultsInitialized) return;
+    this.defaultsInitialized = true;
 
-  private async initializeDefaults() {
-    if (this.initialized) return;
-    
     try {
-      // Check if we have any SRU mappings, if not initialize defaults
-      const existingSruMappings = await db.select().from(sruMappings).limit(1);
-      if (existingSruMappings.length === 0) {
+      const sruSnap = await db.collection("sruMappings")
+        .where("isActive", "==", true)
+        .limit(1)
+        .get();
+
+      if (sruSnap.empty) {
         const defaultMappings = [
           { accountNumber: "3000", sruCode: "701", description: "Försäljning trävaror" },
           { accountNumber: "4010", sruCode: "702", description: "Material och varor" },
@@ -106,436 +192,423 @@ export class DatabaseStorage implements IStorage {
           { accountNumber: "6110", sruCode: "704", description: "Kontorsmaterial" },
           { accountNumber: "7210", sruCode: "705", description: "Avskrivningar" },
         ];
+        const batch = db.batch();
+        for (const m of defaultMappings) {
+          const ref = db.collection("sruMappings").doc();
+          batch.set(ref, { ...m, isActive: true });
+        }
+        await batch.commit();
+      }
 
-        await db.insert(sruMappings).values(
-          defaultMappings.map(mapping => ({
-            ...mapping,
+      for (const year of [2024, 2025]) {
+        const rateSnap = await db.collection("taxRates")
+          .where("taxYear", "==", year)
+          .where("isActive", "==", true)
+          .limit(1)
+          .get();
+
+        if (rateSnap.empty) {
+          await db.collection("taxRates").add({
+            taxYear: year,
+            stateLoanRate: "1.25",
+            selfEmploymentTaxRate: "28.97",
             isActive: true,
-          }))
-        );
+          });
+        }
       }
-
-      // Check if we have tax rates for 2024, if not initialize defaults
-      const existing2024Rates = await db.select().from(taxRates)
-        .where(and(eq(taxRates.taxYear, 2024), eq(taxRates.isActive, true)))
-        .limit(1);
-      
-      if (existing2024Rates.length === 0) {
-        await db.insert(taxRates).values({
-          taxYear: 2024,
-          stateLoanRate: "1.25",
-          selfEmploymentTaxRate: "28.97",
-          isActive: true,
-        });
-      }
-
-      // Check if we have tax rates for 2025, if not initialize defaults
-      const existing2025Rates = await db.select().from(taxRates)
-        .where(and(eq(taxRates.taxYear, 2025), eq(taxRates.isActive, true)))
-        .limit(1);
-      
-      if (existing2025Rates.length === 0) {
-        await db.insert(taxRates).values({
-          taxYear: 2025,
-          stateLoanRate: "1.25",
-          selfEmploymentTaxRate: "28.97",
-          isActive: true,
-        });
-      }
-
-      this.initialized = true;
-    } catch (error) {
-      console.warn("Failed to initialize defaults:", error);
+    } catch (err) {
+      console.warn("Failed to initialize defaults:", err);
     }
   }
 
-  // Users
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const [user] = await db.insert(users)
-      .values(insertUser)
-      .returning();
-    return user;
+  // ── Users ──────────────────────────────────────────────────────────────────
+
+  async createUser(uid: string, user: Omit<InsertUser, "password">): Promise<User> {
+    const data = {
+      username: user.username,
+      email: user.email,
+      name: user.name ?? null,
+      createdAt: FieldValue.serverTimestamp(),
+    };
+    await db.collection("users").doc(uid).set(data);
+    return docToUser(uid, { ...data, createdAt: new Date() });
   }
 
-  async getUser(id: number): Promise<User | undefined> {
-    const [user] = await db.select().from(users)
-      .where(eq(users.id, id));
-    return user || undefined;
+  async getUser(id: string): Promise<User | undefined> {
+    const snap = await db.collection("users").doc(id).get();
+    if (!snap.exists) return undefined;
+    return docToUser(snap.id, snap.data()!);
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users)
-      .where(eq(users.username, username));
-    return user || undefined;
+    const snap = await db.collection("users")
+      .where("username", "==", username)
+      .limit(1)
+      .get();
+    if (snap.empty) return undefined;
+    const doc = snap.docs[0];
+    return docToUser(doc.id, doc.data());
   }
 
-  async updateUser(id: number, updateData: Partial<User>): Promise<User> {
-    const [updated] = await db.update(users)
-      .set(updateData)
-      .where(eq(users.id, id))
-      .returning();
-    
-    if (!updated) throw new Error("User not found");
-    return updated;
+  async updateUser(id: string, user: Partial<User>): Promise<User> {
+    const ref = db.collection("users").doc(id);
+    await ref.update(user as Record<string, any>);
+    const snap = await ref.get();
+    return docToUser(snap.id, snap.data()!);
   }
 
-  // Projects
+  // ── Projects ───────────────────────────────────────────────────────────────
+
   async createProject(insertProject: InsertProject): Promise<Project> {
-    const [project] = await db.insert(projects)
-      .values(insertProject)
-      .returning();
-    return project;
+    const now = FieldValue.serverTimestamp();
+    const data = {
+      userId: insertProject.userId,
+      name: insertProject.name,
+      taxYear: insertProject.taxYear,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const ref = await db.collection("projects").add(data);
+    const ts = new Date();
+    return docToProject(ref.id, { ...data, createdAt: ts, updatedAt: ts });
   }
 
   async getProject(id: string): Promise<Project | undefined> {
-    const [project] = await db.select().from(projects)
-      .where(eq(projects.id, id));
-    return project || undefined;
+    const snap = await db.collection("projects").doc(id).get();
+    if (!snap.exists) return undefined;
+    return docToProject(snap.id, snap.data()!);
   }
 
-  async getCurrentProject(userId: number): Promise<Project | undefined> {
-    // Get the most recently created project for the user
-    const [project] = await db.select().from(projects)
-      .where(eq(projects.userId, userId))
-      .orderBy(desc(projects.createdAt))
-      .limit(1);
-    
-    if (!project) {
-      // Create default project if none exists for user
+  async getCurrentProject(userId: string): Promise<Project | undefined> {
+    const snap = await db.collection("projects")
+      .where("userId", "==", userId)
+      .orderBy("createdAt", "desc")
+      .limit(1)
+      .get();
+
+    if (snap.empty) {
       return this.createProject({ userId, name: "Skogsfastighet", taxYear: 2025 });
     }
-    
-    return project;
+    const doc = snap.docs[0];
+    return docToProject(doc.id, doc.data());
   }
 
-  async getUserProjects(userId: number): Promise<Project[]> {
-    return await db.select().from(projects)
-      .where(eq(projects.userId, userId))
-      .orderBy(projects.createdAt);
+  async getUserProjects(userId: string): Promise<Project[]> {
+    const snap = await db.collection("projects")
+      .where("userId", "==", userId)
+      .orderBy("createdAt", "asc")
+      .get();
+    return snap.docs.map(d => docToProject(d.id, d.data()));
   }
 
-  async updateProject(userId: number, id: string, project: Partial<Project>): Promise<Project> {
-    const [updated] = await db.update(projects)
-      .set({ ...project, updatedAt: new Date() })
-      .where(and(eq(projects.id, id), eq(projects.userId, userId)))
-      .returning();
-    
-    if (!updated) throw new Error("Project not found or access denied");
-    return updated;
+  async updateProject(userId: string, id: string, project: Partial<Project>): Promise<Project> {
+    const ref = db.collection("projects").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data()!.userId !== userId) {
+      throw new Error("Project not found or access denied");
+    }
+    await ref.update({ ...project, updatedAt: FieldValue.serverTimestamp() });
+    const updated = await ref.get();
+    return docToProject(updated.id, updated.data()!);
   }
 
-  // Co-owners
+  // ── Co-owners ──────────────────────────────────────────────────────────────
+
   async createCoOwner(insertCoOwner: InsertCoOwner): Promise<CoOwner> {
-    const [coOwner] = await db.insert(coOwners)
-      .values(insertCoOwner)
-      .returning();
-    return coOwner;
+    const data = {
+      projectId: insertCoOwner.projectId,
+      name: insertCoOwner.name,
+      personalNumber: insertCoOwner.personalNumber,
+      ownershipYears: insertCoOwner.ownershipYears,
+      createdAt: FieldValue.serverTimestamp(),
+    };
+    const ref = await db.collection("projects")
+      .doc(insertCoOwner.projectId)
+      .collection("coOwners")
+      .add(data);
+    return docToCoOwner(ref.id, { ...data, createdAt: new Date() });
   }
 
   async getCoOwners(projectId: string): Promise<CoOwner[]> {
-    return await db.select().from(coOwners)
-      .where(eq(coOwners.projectId, projectId));
+    const snap = await db.collection("projects")
+      .doc(projectId)
+      .collection("coOwners")
+      .get();
+    return snap.docs.map(d => docToCoOwner(d.id, d.data()));
   }
 
-  async updateCoOwner(userId: number, id: string, coOwner: Partial<CoOwner>): Promise<CoOwner> {
-    // First verify the user owns the project that contains this co-owner
-    const existingCoOwner = await db.select()
-      .from(coOwners)
-      .innerJoin(projects, eq(coOwners.projectId, projects.id))
-      .where(and(eq(coOwners.id, id), eq(projects.userId, userId)))
-      .limit(1);
-
-    if (existingCoOwner.length === 0) {
-      throw new Error("Co-owner not found or access denied");
+  /** Find the Firestore ref for a co-owner by searching the user's projects. */
+  private async findCoOwnerRef(
+    userId: string,
+    coOwnerId: string
+  ): Promise<DocumentReference | null> {
+    const projects = await this.getUserProjects(userId);
+    for (const project of projects) {
+      const ref = db.collection("projects")
+        .doc(project.id)
+        .collection("coOwners")
+        .doc(coOwnerId);
+      const snap = await ref.get();
+      if (snap.exists) return ref;
     }
-
-    // If updating ownershipYears, merge with existing data and validate
-    const updateData = { ...coOwner };
-    if ('ownershipYears' in coOwner) {
-      // Reject null or undefined values - preserve existing data
-      if (coOwner.ownershipYears === null || coOwner.ownershipYears === undefined) {
-        delete updateData.ownershipYears;
-      }
-      // Validate and merge if valid object with values
-      else if (typeof coOwner.ownershipYears === 'object' && !Array.isArray(coOwner.ownershipYears) && Object.keys(coOwner.ownershipYears).length > 0) {
-        // Secondary validation: ensure all values are finite numbers 0-100
-        for (const [year, value] of Object.entries(coOwner.ownershipYears)) {
-          if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
-            throw new Error(`Invalid ownership value for ${year}: ${value}. Must be a finite number between 0 and 100.`);
-          }
-        }
-        
-        const currentOwnershipYears = existingCoOwner[0].co_owners.ownershipYears as Record<string, number>;
-        updateData.ownershipYears = {
-          ...currentOwnershipYears,
-          ...coOwner.ownershipYears
-        };
-      }
-      // If empty object is sent, preserve existing data
-      else {
-        delete updateData.ownershipYears;
-      }
-    }
-
-    const [updated] = await db.update(coOwners)
-      .set(updateData)
-      .where(eq(coOwners.id, id))
-      .returning();
-    
-    if (!updated) throw new Error("Co-owner not found");
-    return updated;
+    return null;
   }
 
-  async deleteCoOwner(userId: number, id: string): Promise<void> {
-    // First verify the user owns the project that contains this co-owner
-    const existingCoOwner = await db.select()
-      .from(coOwners)
-      .innerJoin(projects, eq(coOwners.projectId, projects.id))
-      .where(and(eq(coOwners.id, id), eq(projects.userId, userId)))
-      .limit(1);
+  async updateCoOwner(userId: string, id: string, coOwner: Partial<CoOwner>): Promise<CoOwner> {
+    const ref = await this.findCoOwnerRef(userId, id);
+    if (!ref) throw new Error("Co-owner not found or access denied");
 
-    if (existingCoOwner.length === 0) {
-      throw new Error("Co-owner not found or access denied");
+    const current = await ref.get();
+    const updateData: Record<string, any> = { ...coOwner };
+
+    // Merge ownershipYears instead of replacing
+    if ("ownershipYears" in coOwner && coOwner.ownershipYears) {
+      const existing = current.data()!.ownershipYears ?? {};
+      updateData.ownershipYears = { ...existing, ...coOwner.ownershipYears };
     }
 
-    await db.delete(coOwners).where(eq(coOwners.id, id));
+    await ref.update(updateData);
+    const updated = await ref.get();
+    return docToCoOwner(updated.id, updated.data()!);
   }
 
-  // SIE Files
+  async deleteCoOwner(userId: string, id: string): Promise<void> {
+    const ref = await this.findCoOwnerRef(userId, id);
+    if (!ref) throw new Error("Co-owner not found or access denied");
+    await ref.delete();
+  }
+
+  // ── SIE Files ──────────────────────────────────────────────────────────────
+
   async createSieFile(insertSieFile: InsertSieFile): Promise<SieFile> {
-    const [sieFile] = await db.insert(sieFiles)
-      .values(insertSieFile)
-      .returning();
-    return sieFile;
+    const projectRef = db.collection("projects").doc(insertSieFile.projectId);
+
+    // Delete any existing SIE file for this project
+    const existing = await projectRef.collection("sieFiles").get();
+    const batch = db.batch();
+    existing.docs.forEach(d => batch.delete(d.ref));
+
+    const newRef = projectRef.collection("sieFiles").doc();
+    const data = {
+      projectId: insertSieFile.projectId,
+      filename: insertSieFile.filename,
+      content: insertSieFile.content,
+      accounts: insertSieFile.accounts,
+      uploadedAt: FieldValue.serverTimestamp(),
+    };
+    batch.set(newRef, data);
+    await batch.commit();
+
+    return docToSieFile(newRef.id, { ...data, uploadedAt: new Date() });
   }
 
   async getSieFile(projectId: string): Promise<SieFile | undefined> {
-    const [sieFile] = await db.select().from(sieFiles)
-      .where(eq(sieFiles.projectId, projectId));
-    return sieFile || undefined;
+    const snap = await db.collection("projects")
+      .doc(projectId)
+      .collection("sieFiles")
+      .limit(1)
+      .get();
+    if (snap.empty) return undefined;
+    const doc = snap.docs[0];
+    return docToSieFile(doc.id, doc.data());
   }
 
   async reparseSieFile(projectId: string): Promise<SieFile | undefined> {
     const sieFile = await this.getSieFile(projectId);
-    if (!sieFile) {
-      return undefined;
-    }
+    if (!sieFile) return undefined;
 
-    // Re-parse the SIE file content with improved parser
     const accounts = SieParser.parseSie4File(sieFile.content);
-    
-    // Update the SIE file with new parsed accounts
-    const [updated] = await db.update(sieFiles)
-      .set({ accounts: accounts })
-      .where(eq(sieFiles.projectId, projectId))
-      .returning();
-    
-    return updated || undefined;
+    const ref = db.collection("projects").doc(projectId).collection("sieFiles").doc(sieFile.id);
+    await ref.update({ accounts });
+    return { ...sieFile, accounts };
   }
 
-  // Adjustment Entries
-  async createAdjustmentEntry(insertEntry: InsertAdjustmentEntry & { projectId: string }): Promise<AdjustmentEntry> {
-    const [entry] = await db.insert(adjustmentEntries)
-      .values({
-        ...insertEntry,
-        debit: insertEntry.debit ?? "0",
-        credit: insertEntry.credit ?? "0",
-      })
-      .returning();
-    return entry;
+  // ── Adjustment Entries ─────────────────────────────────────────────────────
+
+  async createAdjustmentEntry(
+    insertEntry: InsertAdjustmentEntry & { projectId: string }
+  ): Promise<AdjustmentEntry> {
+    const data = {
+      projectId: insertEntry.projectId,
+      accountNumber: insertEntry.accountNumber,
+      description: insertEntry.description,
+      debit: insertEntry.debit ?? "0",
+      credit: insertEntry.credit ?? "0",
+      createdAt: FieldValue.serverTimestamp(),
+    };
+    const ref = await db.collection("projects")
+      .doc(insertEntry.projectId)
+      .collection("adjustments")
+      .add(data);
+    return docToAdjustment(ref.id, { ...data, createdAt: new Date() });
   }
 
   async getAdjustmentEntries(projectId: string): Promise<AdjustmentEntry[]> {
-    return await db.select().from(adjustmentEntries)
-      .where(eq(adjustmentEntries.projectId, projectId));
+    const snap = await db.collection("projects")
+      .doc(projectId)
+      .collection("adjustments")
+      .get();
+    return snap.docs.map(d => docToAdjustment(d.id, d.data()));
   }
 
-  async updateAdjustmentEntry(userId: number, id: string, entry: Partial<AdjustmentEntry>): Promise<AdjustmentEntry> {
-    // First verify the user owns the project that contains this adjustment
-    const existingEntry = await db.select()
-      .from(adjustmentEntries)
-      .innerJoin(projects, eq(adjustmentEntries.projectId, projects.id))
-      .where(and(eq(adjustmentEntries.id, id), eq(projects.userId, userId)))
-      .limit(1);
-
-    if (existingEntry.length === 0) {
-      throw new Error("Adjustment entry not found or access denied");
+  async deleteAdjustmentEntry(userId: string, id: string): Promise<void> {
+    const projects = await this.getUserProjects(userId);
+    for (const project of projects) {
+      const ref = db.collection("projects")
+        .doc(project.id)
+        .collection("adjustments")
+        .doc(id);
+      const snap = await ref.get();
+      if (snap.exists) {
+        await ref.delete();
+        return;
+      }
     }
-
-    const [updated] = await db.update(adjustmentEntries)
-      .set(entry)
-      .where(eq(adjustmentEntries.id, id))
-      .returning();
-    
-    if (!updated) throw new Error("Adjustment entry not found");
-    return updated;
+    throw new Error("Adjustment entry not found or access denied");
   }
 
-  async deleteAdjustmentEntry(userId: number, id: string): Promise<void> {
-    // First verify the user owns the project that contains this adjustment
-    const existingEntry = await db.select()
-      .from(adjustmentEntries)
-      .innerJoin(projects, eq(adjustmentEntries.projectId, projects.id))
-      .where(and(eq(adjustmentEntries.id, id), eq(projects.userId, userId)))
-      .limit(1);
+  async createBatchAdjustmentEntries(
+    projectId: string,
+    entries: InsertAdjustmentEntry[]
+  ): Promise<AdjustmentEntry[]> {
+    const batch = db.batch();
+    const refs: DocumentReference[] = [];
 
-    if (existingEntry.length === 0) {
-      throw new Error("Adjustment entry not found or access denied");
+    for (const entry of entries) {
+      const ref = db.collection("projects").doc(projectId).collection("adjustments").doc();
+      refs.push(ref);
+      batch.set(ref, {
+        projectId,
+        accountNumber: entry.accountNumber,
+        description: entry.description,
+        debit: entry.debit ?? "0",
+        credit: entry.credit ?? "0",
+        createdAt: FieldValue.serverTimestamp(),
+      });
     }
+    await batch.commit();
 
-    await db.delete(adjustmentEntries).where(eq(adjustmentEntries.id, id));
-  }
-
-  async createBatchAdjustmentEntries(projectId: string, entries: Omit<InsertAdjustmentEntry, 'projectId'>[]): Promise<AdjustmentEntry[]> {
-    const insertData = entries.map(entry => ({
-      ...entry,
-      projectId,
-      debit: entry.debit ?? "0",
-      credit: entry.credit ?? "0",
-    }));
-
-    const created = await db.insert(adjustmentEntries)
-      .values(insertData)
-      .returning();
-    
-    return created;
+    const now = new Date();
+    return refs.map((ref, i) =>
+      docToAdjustment(ref.id, {
+        projectId,
+        ...entries[i],
+        debit: entries[i].debit ?? "0",
+        credit: entries[i].credit ?? "0",
+        createdAt: now,
+      })
+    );
   }
 
   async getAccountsOverview(projectId: string): Promise<AccountOverview[]> {
-    // Get SIE file accounts
     const sieFile = await this.getSieFile(projectId);
-    if (!sieFile) {
-      return [];
-    }
+    if (!sieFile) return [];
 
     const accounts = sieFile.accounts as Account[];
-    
-    // Get all adjustments for this project
     const adjustments = await this.getAdjustmentEntries(projectId);
-    
-    // Group adjustments by account number
-    const adjustmentsByAccount = adjustments.reduce((acc, adjustment) => {
-      if (!acc[adjustment.accountNumber]) {
-        acc[adjustment.accountNumber] = [];
-      }
-      acc[adjustment.accountNumber].push(adjustment);
+
+    const adjustmentsByAccount = adjustments.reduce((acc, adj) => {
+      if (!acc[adj.accountNumber]) acc[adj.accountNumber] = [];
+      acc[adj.accountNumber].push(adj);
       return acc;
     }, {} as Record<string, AdjustmentEntry[]>);
 
-    // Create overview for each account
-    const overview: AccountOverview[] = accounts.map(account => {
-      const accountAdjustments = adjustmentsByAccount[account.number] || [];
-      
-      const adjustmentDebit = accountAdjustments.reduce((sum, adj) => 
-        sum + (parseFloat(adj.debit || "0")), 0);
-      const adjustmentCredit = accountAdjustments.reduce((sum, adj) => 
-        sum + (parseFloat(adj.credit || "0")), 0);
-      const adjustmentNet = adjustmentDebit - adjustmentCredit;
-      
-      return {
-        accountNumber: account.number,
-        name: account.name,
-        openingBalance: account.balance,
-        adjustmentDebit,
-        adjustmentCredit,
-        adjustmentNet,
-        existingAdjustments: accountAdjustments.length,
-        finalBalance: account.balance + adjustmentNet
-      };
-    });
-
-    return overview.sort((a, b) => a.accountNumber.localeCompare(b.accountNumber));
+    return accounts
+      .map(account => {
+        const acctAdj = adjustmentsByAccount[account.number] || [];
+        const adjDebit = acctAdj.reduce((sum, a) => sum + parseFloat(a.debit || "0"), 0);
+        const adjCredit = acctAdj.reduce((sum, a) => sum + parseFloat(a.credit || "0"), 0);
+        const adjNet = adjDebit - adjCredit;
+        return {
+          accountNumber: account.number,
+          name: account.name,
+          openingBalance: account.balance,
+          adjustmentDebit: adjDebit,
+          adjustmentCredit: adjCredit,
+          adjustmentNet: adjNet,
+          existingAdjustments: acctAdj.length,
+          finalBalance: account.balance + adjNet,
+        };
+      })
+      .sort((a, b) => a.accountNumber.localeCompare(b.accountNumber));
   }
 
-  // Processing Results
-  async createProcessingResult(result: Omit<ProcessingResult, 'id' | 'createdAt'>): Promise<ProcessingResult> {
-    const [processingResult] = await db.insert(processingResults)
-      .values(result)
-      .returning();
-    return processingResult;
+  // ── Processing Results ─────────────────────────────────────────────────────
+
+  async createProcessingResult(
+    result: Omit<ProcessingResult, "id" | "createdAt">
+  ): Promise<ProcessingResult> {
+    const data = { ...result, createdAt: FieldValue.serverTimestamp() };
+    const ref = await db.collection("projects")
+      .doc(result.projectId)
+      .collection("results")
+      .add(data);
+    return docToResult(ref.id, { ...data, createdAt: new Date() });
   }
 
   async getProcessingResults(projectId: string): Promise<ProcessingResult[]> {
-    return await db.select().from(processingResults)
-      .where(eq(processingResults.projectId, projectId));
+    const snap = await db.collection("projects")
+      .doc(projectId)
+      .collection("results")
+      .get();
+    return snap.docs.map(d => docToResult(d.id, d.data()));
   }
 
   async clearProcessingResults(projectId: string): Promise<void> {
-    await db.delete(processingResults)
-      .where(eq(processingResults.projectId, projectId));
+    const snap = await db.collection("projects")
+      .doc(projectId)
+      .collection("results")
+      .get();
+    const batch = db.batch();
+    snap.docs.forEach(d => batch.delete(d.ref));
+    await batch.commit();
   }
 
-  // SRU Mappings
+  // ── SRU Mappings ───────────────────────────────────────────────────────────
+
   async getSruMappings(): Promise<SruMapping[]> {
-    await this.initializeDefaults();
-    return await db.select().from(sruMappings)
-      .where(eq(sruMappings.isActive, true));
+    await this.ensureDefaults();
+    const snap = await db.collection("sruMappings")
+      .where("isActive", "==", true)
+      .get();
+    return snap.docs.map(d => docToSruMapping(d.id, d.data()));
   }
 
   async updateSruMapping(id: string, mapping: Partial<SruMapping>): Promise<SruMapping> {
-    const [updated] = await db.update(sruMappings)
-      .set(mapping)
-      .where(eq(sruMappings.id, id))
-      .returning();
-    
-    if (!updated) throw new Error("SRU mapping not found");
-    return updated;
+    const ref = db.collection("sruMappings").doc(id);
+    await ref.update(mapping as Record<string, any>);
+    const snap = await ref.get();
+    if (!snap.exists) throw new Error("SRU mapping not found");
+    return docToSruMapping(snap.id, snap.data()!);
   }
 
-  // Tax Rates
+  // ── Tax Rates ──────────────────────────────────────────────────────────────
+
   async getTaxRates(year: number): Promise<TaxRate | undefined> {
-    await this.initializeDefaults();
-    const [taxRate] = await db.select().from(taxRates)
-      .where(and(eq(taxRates.taxYear, year), eq(taxRates.isActive, true)));
-    return taxRate || undefined;
+    await this.ensureDefaults();
+    const snap = await db.collection("taxRates")
+      .where("taxYear", "==", year)
+      .where("isActive", "==", true)
+      .limit(1)
+      .get();
+    if (snap.empty) return undefined;
+    const doc = snap.docs[0];
+    return docToTaxRate(doc.id, doc.data());
   }
 
   async createTaxRates(insertRates: InsertTaxRate): Promise<TaxRate> {
-    const [taxRate] = await db.insert(taxRates)
-      .values(insertRates)
-      .returning();
-    return taxRate;
+    const ref = await db.collection("taxRates").add(insertRates);
+    const snap = await ref.get();
+    return docToTaxRate(snap.id, snap.data()!);
   }
 
   async updateTaxRates(id: string, rates: Partial<TaxRate>): Promise<TaxRate> {
-    const [updated] = await db.update(taxRates)
-      .set(rates)
-      .where(eq(taxRates.id, id))
-      .returning();
-    
-    if (!updated) throw new Error("Tax rates not found");
-    return updated;
-  }
-
-  // Password Reset
-  async createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken> {
-    const [resetToken] = await db.insert(passwordResetTokens)
-      .values({ userId, token, expiresAt, used: false })
-      .returning();
-    return resetToken;
-  }
-
-  async getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined> {
-    const [resetToken] = await db.select()
-      .from(passwordResetTokens)
-      .where(eq(passwordResetTokens.token, token))
-      .limit(1);
-    return resetToken || undefined;
-  }
-
-  async markTokenAsUsed(tokenId: string): Promise<void> {
-    await db.update(passwordResetTokens)
-      .set({ used: true })
-      .where(eq(passwordResetTokens.id, tokenId));
-  }
-
-  async deleteExpiredTokens(): Promise<void> {
-    await db.delete(passwordResetTokens)
-      .where(and(
-        eq(passwordResetTokens.used, false),
-        sql`${passwordResetTokens.expiresAt} < NOW()`
-      ));
+    const ref = db.collection("taxRates").doc(id);
+    await ref.update(rates as Record<string, any>);
+    const snap = await ref.get();
+    if (!snap.exists) throw new Error("Tax rates not found");
+    return docToTaxRate(snap.id, snap.data()!);
   }
 }
 
-export const storage = new DatabaseStorage();
+export const storage = new FirestoreStorage();

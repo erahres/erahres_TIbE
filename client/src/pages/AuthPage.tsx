@@ -1,9 +1,8 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, TreePine } from "lucide-react";
@@ -13,15 +12,15 @@ import { z } from "zod";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 
 const loginSchema = z.object({
-  username: z.string().min(1, "Användarnamn krävs"),
+  email: z.string().email("Ogiltig e-postadress"),
   password: z.string().min(1, "Lösenord krävs"),
 });
 
 const registerSchema = z.object({
-  username: z.string().min(3, "Användarnamn måste vara minst 3 tecken"),
+  email: z.string().email("Ogiltig e-postadress"),
   password: z.string().min(6, "Lösenord måste vara minst 6 tecken"),
+  username: z.string().min(3, "Användarnamn måste vara minst 3 tecken"),
   name: z.string().optional(),
-  email: z.string().email("Ogiltig e-postadress").optional().or(z.literal("")),
 });
 
 type LoginForm = z.infer<typeof loginSchema>;
@@ -31,29 +30,18 @@ export default function AuthPage() {
   const { user, loginMutation, registerMutation } = useAuth();
   const [, setLocation] = useLocation();
 
-  // Redirect to home if already logged in
   useEffect(() => {
-    if (user) {
-      setLocation("/");
-    }
+    if (user) setLocation("/");
   }, [user, setLocation]);
 
   const loginForm = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
-    defaultValues: {
-      username: "",
-      password: "",
-    },
+    defaultValues: { email: "", password: "" },
   });
 
   const registerForm = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
-    defaultValues: {
-      username: "",
-      password: "",
-      name: "",
-      email: "",
-    },
+    defaultValues: { email: "", password: "", username: "", name: "" },
   });
 
   const onLogin = (data: LoginForm) => {
@@ -61,14 +49,12 @@ export default function AuthPage() {
   };
 
   const onRegister = (data: RegisterForm) => {
-    // Filter out empty optional fields
-    const cleanData = {
-      username: data.username,
+    registerMutation.mutate({
+      email: data.email,
       password: data.password,
+      username: data.username,
       ...(data.name && { name: data.name }),
-      ...(data.email && { email: data.email }),
-    };
-    registerMutation.mutate(cleanData);
+    });
   };
 
   return (
@@ -83,29 +69,22 @@ export default function AuthPage() {
                 IbE Deklaration Enskild Näringsidkare
               </h1>
             </div>
-            
             <div className="space-y-4 text-lg text-gray-700 dark:text-gray-300">
               <p className="text-xl font-semibold text-green-700 dark:text-green-300">
                 Automatisera skattedeklarationer för gemensam näringsverksamhet
               </p>
-              
               <div className="space-y-3">
-                <div className="flex items-start space-x-3">
-                  <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
-                  <p>Importera SIE4-bokföringsfiler automatiskt</p>
-                </div>
-                <div className="flex items-start space-x-3">
-                  <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
-                  <p>Hantera delägare och ägarandelar enkelt</p>
-                </div>
-                <div className="flex items-start space-x-3">
-                  <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
-                  <p>Generera NE-bilagor för varje enskild näringsidkare</p>
-                </div>
-                <div className="flex items-start space-x-3">
-                  <div className="w-2 h-2 bg-green-500 rounded-full mt-2"></div>
-                  <p>Exportera SRU-filer för digital inlämning till Skatteverket</p>
-                </div>
+                {[
+                  "Importera SIE4-bokföringsfiler automatiskt",
+                  "Hantera delägare och ägarandelar enkelt",
+                  "Generera NE-bilagor för varje enskild näringsidkare",
+                  "Exportera SRU-filer för digital inlämning till Skatteverket",
+                ].map((text) => (
+                  <div key={text} className="flex items-start space-x-3">
+                    <div className="w-2 h-2 bg-green-500 rounded-full mt-2" />
+                    <p>{text}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -126,20 +105,22 @@ export default function AuthPage() {
                     <TabsTrigger value="register">Skapa konto</TabsTrigger>
                   </TabsList>
 
+                  {/* Login Tab */}
                   <TabsContent value="login" className="space-y-4 mt-4">
                     <Form {...loginForm}>
                       <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-4">
                         <FormField
                           control={loginForm.control}
-                          name="username"
+                          name="email"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Användarnamn</FormLabel>
+                              <FormLabel>E-postadress</FormLabel>
                               <FormControl>
                                 <Input
                                   {...field}
-                                  data-testid="input-username"
-                                  placeholder="Ditt användarnamn"
+                                  type="email"
+                                  data-testid="input-email"
+                                  placeholder="din@epost.se"
                                   disabled={loginMutation.isPending}
                                 />
                               </FormControl>
@@ -177,7 +158,6 @@ export default function AuthPage() {
                           )}
                           Logga in
                         </Button>
-                        
                         <div className="text-center">
                           <a href="/forgot-password" className="text-sm text-muted-foreground hover:text-primary">
                             Glömt lösenord?
@@ -187,9 +167,29 @@ export default function AuthPage() {
                     </Form>
                   </TabsContent>
 
+                  {/* Register Tab */}
                   <TabsContent value="register" className="space-y-4 mt-4">
                     <Form {...registerForm}>
                       <form onSubmit={registerForm.handleSubmit(onRegister)} className="space-y-4">
+                        <FormField
+                          control={registerForm.control}
+                          name="email"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>E-postadress</FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  type="email"
+                                  data-testid="input-register-email"
+                                  placeholder="din@epost.se"
+                                  disabled={registerMutation.isPending}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
                         <FormField
                           control={registerForm.control}
                           name="username"
@@ -219,7 +219,7 @@ export default function AuthPage() {
                                   {...field}
                                   type="password"
                                   data-testid="input-register-password"
-                                  placeholder="Välj ett lösenord"
+                                  placeholder="Välj ett lösenord (minst 6 tecken)"
                                   disabled={registerMutation.isPending}
                                 />
                               </FormControl>
@@ -238,25 +238,6 @@ export default function AuthPage() {
                                   {...field}
                                   data-testid="input-register-name"
                                   placeholder="Ditt namn"
-                                  disabled={registerMutation.isPending}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={registerForm.control}
-                          name="email"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>E-post (frivilligt)</FormLabel>
-                              <FormControl>
-                                <Input
-                                  {...field}
-                                  type="email"
-                                  data-testid="input-register-email"
-                                  placeholder="din@epost.se"
                                   disabled={registerMutation.isPending}
                                 />
                               </FormControl>

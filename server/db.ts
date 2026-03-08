@@ -1,15 +1,24 @@
-import { Pool, neonConfig } from '@neondatabase/serverless';
-import { drizzle } from 'drizzle-orm/neon-serverless';
-import ws from "ws";
-import * as schema from "@shared/schema";
+import { initializeApp, cert, getApps, App } from "firebase-admin/app";
+import { getFirestore, Firestore } from "firebase-admin/firestore";
 
-neonConfig.webSocketConstructor = ws;
+let app: App;
 
-if (!process.env.DATABASE_URL) {
-  throw new Error(
-    "DATABASE_URL must be set. Did you forget to provision a database?",
-  );
+if (!getApps().length) {
+  const projectId = process.env.FIREBASE_PROJECT_ID;
+  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+
+  if (projectId && clientEmail && privateKey) {
+    app = initializeApp({
+      credential: cert({ projectId, clientEmail, privateKey }),
+    });
+  } else {
+    // Local development fallback: uses Application Default Credentials
+    // Run: firebase emulators:start  OR  gcloud auth application-default login
+    app = initializeApp({ projectId: projectId || "demo-project" });
+  }
+} else {
+  app = getApps()[0];
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-export const db = drizzle({ client: pool, schema });
+export const db: Firestore = getFirestore(app);
